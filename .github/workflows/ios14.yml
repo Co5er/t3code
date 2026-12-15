@@ -12,7 +12,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  terminal:
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    steps:
+      - name: Fetch the pinned terminal recipe
+        run: |
+          git init -q
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- compat/ios14 apps/mobile/modules/t3-terminal
+      - uses: actions/cache@v4
+        id: kit
+        with:
+          path: ${{ runner.temp }}/ghostty-ios14
+          key: ghostty-ios14-${{ runner.arch }}-${{ hashFiles('compat/ios14/ghostty.py', 'compat/ios14/build-ghostty.sh', 'apps/mobile/modules/t3-terminal/scripts/build-libghostty-ios16.sh', 'apps/mobile/modules/t3-terminal/THIRD_PARTY_NOTICES.md') }}
+      - name: Build both arm64 Ghostty slices from pinned source
+        if: steps.kit.outputs.cache-hit != 'true'
+        run: bash compat/ios14/build-ghostty.sh
+      - name: Check all Mach-O targets and link the terminal for iOS 14
+        run: bash compat/ios14/check-ghostty.sh "$RUNNER_TEMP/ghostty-ios14"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghostty-ios14
+          path: ${{ runner.temp }}/ghostty-ios14
+          if-no-files-found: error
+          retention-days: 7
+
   build:
+    needs: terminal
+    if: ${{ !contains(github.event.head_commit.message, '[ios14-native]') }}
     runs-on: macos-26-intel
     timeout-minutes: 155
     env:
@@ -42,6 +71,12 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghostty-ios14
+          path: apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework
+      - name: Confirm the iOS 14 terminal before generating the app
+        run: python3 compat/ios14/ghostty.py verify apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework
       - name: Prepare Apple build tools
         run: |
           xcodebuild -version
