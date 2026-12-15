@@ -50,7 +50,7 @@ final class T3ContextSheetSizeView: ExpoView {
   var contentHeight: CGFloat = 0 {
     didSet { updateSheet() }
   }
-  private weak var configuredSheet: UISheetPresentationController?
+  private weak var configuredSheet: UIPresentationController?
   private var appliedHeight: CGFloat = 0
 
   override func didMoveToWindow() {
@@ -70,11 +70,21 @@ final class T3ContextSheetSizeView: ExpoView {
     while let current = responder {
       if let controller = current as? UIViewController,
          controller.presentingViewController != nil,
-         let sheet = controller.sheetPresentationController {
+         let sheet = controller.presentationController {
         guard configuredSheet !== sheet || abs(appliedHeight - contentHeight) > 1 else { return }
         configuredSheet = sheet
         appliedHeight = contentHeight
         let height = contentHeight
+        guard #available(iOS 16.0, *), let sheet = controller.sheetPresentationController else {
+          let bounds = sheet.containerView?.bounds ?? controller.view.bounds
+          controller.preferredContentSize = CGSize(width: bounds.width, height: min(height, bounds.height * 0.92))
+          if #available(iOS 15.0, *), let sheet = controller.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.selectedDetentIdentifier = height > bounds.height / 2 ? .large : .medium
+            sheet.prefersGrabberVisible = true
+          }
+          return
+        }
         let identifier = UISheetPresentationController.Detent.Identifier("t3-context-content")
         sheet.animateChanges {
           sheet.detents = [.custom(identifier: identifier) { context in

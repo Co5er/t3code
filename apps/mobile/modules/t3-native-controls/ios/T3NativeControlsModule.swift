@@ -193,6 +193,11 @@ public final class T3NativeControlsModule: Module {
   @JS
   @MainActor
   func applyShowcaseOrientation(orientation: String) async {
+    guard #available(iOS 16.0, *) else {
+      // Before scene geometry requests, UIKit rotates to the device orientation.
+      UIViewController.attemptRotationToDeviceOrientation()
+      return
+    }
     let mask: UIInterfaceOrientationMask = orientation == "landscape" ? .landscapeRight : .portrait
     for case let windowScene as UIWindowScene in UIApplication.shared.connectedScenes {
       windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in

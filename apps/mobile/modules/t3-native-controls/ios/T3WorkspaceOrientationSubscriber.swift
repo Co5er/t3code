@@ -7,7 +7,11 @@ public final class T3WorkspaceOrientationSubscriber: ExpoAppDelegateSubscriber {
   static func allowHingeOrientations(in window: UIWindow) {
     guard !hingeWindows.contains(window) else { return }
     hingeWindows.add(window)
-    window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    if #available(iOS 16.0, *) {
+      window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    } else {
+      UIViewController.attemptRotationToDeviceOrientation()
+    }
   }
 
   public func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {

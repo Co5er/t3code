@@ -94,6 +94,13 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   }
 
   private func configureCompose() {
+    let image = tabIcon(UIImage(systemName: "square.and.pencil"))
+    guard #available(iOS 15.0, *) else {
+      composeButton.setImage(image, for: .normal)
+      composeButton.tintColor = .label
+      composeButton.backgroundColor = .tertiarySystemFill
+      return
+    }
     var configuration: UIButton.Configuration
     if #available(iOS 26.0, *) {
       configuration = .glass()
@@ -102,7 +109,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     }
     configuration.cornerStyle = .capsule
     configuration.baseForegroundColor = .label
-    configuration.image = tabIcon(UIImage(systemName: "square.and.pencil"))
+    configuration.image = image
     composeButton.configuration = configuration
   }
 
@@ -120,6 +127,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     ]
     for (tab, label) in labels {
       let icon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : UIImage(systemName: symbols[tab] ?? "circle")
+        ?? UIImage(systemName: tab == "workflows" ? "arrow.triangle.branch" : "chart.bar")
       let item = UITabBarItem(title: nil, image: tabIcon(icon), tag: 0)
       item.accessibilityLabel = label
       item.accessibilityIdentifier = "workspace-tab-\(tab)"
@@ -141,6 +149,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     guard showsCompose, frame.height > 0 else { return }
     let row = convert(frame, from: tabBar)
     let size = row.height + 8
+    if #unavailable(iOS 15.0) { composeButton.layer.cornerRadius = size / 2 }
     composeButton.frame = CGRect(x: row.maxX + 16, y: row.midY - size / 2, width: size, height: size)
   }
 

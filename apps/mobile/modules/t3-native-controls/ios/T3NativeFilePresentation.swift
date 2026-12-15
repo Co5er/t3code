@@ -218,6 +218,9 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
       return url.absoluteString.lowercased().hasPrefix("data:image/svg+xml") ? "image/svg+xml" : nil
     }
     guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.unsupportedURL) }
+    guard #available(iOS 15.0, *) else {
+      return try await LegacyFileDownload().copy(url, to: destination)
+    }
     let (temporaryFile, response) = try await URLSession.shared.download(from: url)
     guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
       throw URLError(.badServerResponse)

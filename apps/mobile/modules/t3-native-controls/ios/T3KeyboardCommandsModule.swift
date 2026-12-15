@@ -137,7 +137,7 @@ public final class T3KeyboardCommandsView: ExpoView {
   ) -> UIKeyCommand {
     let command = UIKeyCommand(input: input, modifierFlags: modifiers, action: action)
     command.discoverabilityTitle = title
-    command.wantsPriorityOverSystemBehavior = true
+    if #available(iOS 15.0, *) { command.wantsPriorityOverSystemBehavior = true }
     return command
   }
 

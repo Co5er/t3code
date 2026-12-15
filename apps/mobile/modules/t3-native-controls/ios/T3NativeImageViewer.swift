@@ -318,12 +318,25 @@ private final class T3ImageViewerPage: UIView, UIScrollViewDelegate {
     label.adjustsFontForContentSizeCategory = true
     label.textAlignment = .center
     label.numberOfLines = 0
-    var configuration = UIButton.Configuration.gray()
-    configuration.title = "Try Again"
-    configuration.cornerStyle = .capsule
-    configuration.baseForegroundColor = .white
-    configuration.baseBackgroundColor = UIColor(white: 1, alpha: 0.18)
-    let retry = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in self?.onRetry?() })
+    let action = UIAction { [weak self] _ in self?.onRetry?() }
+    let retry: UIButton
+    let retryColor = UIColor(white: 1, alpha: 0.18)
+    if #available(iOS 15.0, *) {
+      var configuration = UIButton.Configuration.gray()
+      configuration.title = "Try Again"
+      configuration.cornerStyle = .capsule
+      configuration.baseForegroundColor = .white
+      configuration.baseBackgroundColor = retryColor
+      retry = UIButton(configuration: configuration, primaryAction: action)
+    } else {
+      retry = UIButton(type: .system)
+      retry.setTitle("Try Again", for: .normal)
+      retry.setTitleColor(.white, for: .normal)
+      retry.backgroundColor = retryColor
+      retry.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+      retry.layer.cornerRadius = 18
+      retry.addAction(action, for: .touchUpInside)
+    }
     failure.axis = .vertical
     failure.alignment = .center
     failure.spacing = 12
@@ -453,11 +466,17 @@ private final class T3ImageViewerNavigation: UINavigationController {
       let bar = UINavigationBarAppearance()
       bar.configureWithDefaultBackground()
       navigationBar.scrollEdgeAppearance = bar
-      navigationBar.compactScrollEdgeAppearance = bar
       let tools = UIToolbarAppearance()
       tools.configureWithDefaultBackground()
-      toolbar.scrollEdgeAppearance = tools
-      toolbar.compactScrollEdgeAppearance = tools
+      if #available(iOS 15.0, *) {
+        navigationBar.compactScrollEdgeAppearance = bar
+        toolbar.scrollEdgeAppearance = tools
+        toolbar.compactScrollEdgeAppearance = tools
+      } else {
+        navigationBar.compactAppearance = bar
+        toolbar.standardAppearance = tools
+        toolbar.compactAppearance = tools
+      }
     }
     setNavigationBarHidden(true, animated: false)
     setToolbarHidden(true, animated: false)
@@ -573,8 +592,10 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
       navigationItem.titleView = titles
     }
     toolbarItems = [.flexibleSpace(), saveItem, shareItem]
-    setContentScrollView(pager, for: .top)
-    setContentScrollView(pager, for: .bottom)
+    if #available(iOS 15.0, *) {
+      setContentScrollView(pager, for: .top)
+      setContentScrollView(pager, for: .bottom)
+    }
   }
 
   /// Shows or hides the bars through UIKit, which also moves them out of an iPhone Duo's side bar.
@@ -912,7 +933,11 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     let item: Any? = fileForPage(currentIndex) ?? (page.isFull ? page.image : nil)
     guard let item else { return }
     let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
-    sheet.popoverPresentationController?.sourceItem = shareItem
+    if #available(iOS 16.0, *) {
+      sheet.popoverPresentationController?.sourceItem = shareItem
+    } else {
+      sheet.popoverPresentationController?.barButtonItem = shareItem
+    }
     present(sheet, animated: true)
   }
 
