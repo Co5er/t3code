@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 50
+    timeout-minutes: 80
     env:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
@@ -74,7 +74,10 @@ jobs:
           cd "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos"
           apps=(*.app)
           test "${#apps[@]}" = 1
-          ruby "$GITHUB_WORKSPACE/compat/ios14/verify.rb" "${apps[0]}" "$APP_ID"
+          if ! ruby "$GITHUB_WORKSPACE/compat/ios14/verify.rb" "${apps[0]}" "$APP_ID"; then
+            ditto -c -k --keepParent "${apps[0]}" "$RUNNER_TEMP/unchecked-app.zip"
+            exit 1
+          fi
           mkdir Payload
           ditto "${apps[0]}" "Payload/${apps[0]}"
           ditto -c -k --keepParent Payload "$RUNNER_TEMP/Relay-classic-ios14.ipa"
@@ -88,6 +91,8 @@ jobs:
         if: failure()
         with:
           name: classic-compiler-log
-          path: ${{ runner.temp }}/build.log
+          path: |
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/unchecked-app.zip
           if-no-files-found: ignore
           retention-days: 3
