@@ -104,6 +104,10 @@ private final class ComposerTextView: UITextView {
   override var keyCommands: [UIKeyCommand]? {
     var commands = super.keyCommands ?? []
     guard !isReadOnly, markedTextRange == nil else { return commands }
+    func append(_ command: UIKeyCommand) {
+      if #available(iOS 15.0, *) { command.wantsPriorityOverSystemBehavior = true }
+      commands.append(command)
+    }
     if enterBehavior == .send {
       let submitOnReturn = UIKeyCommand(
         input: "\r",
@@ -111,8 +115,7 @@ private final class ComposerTextView: UITextView {
         action: #selector(submitMessage(_:))
       )
       submitOnReturn.discoverabilityTitle = submitTitle
-      submitOnReturn.wantsPriorityOverSystemBehavior = true
-      commands.append(submitOnReturn)
+      append(submitOnReturn)
 
       let submitAlternate = UIKeyCommand(
         input: "\r",
@@ -120,8 +123,7 @@ private final class ComposerTextView: UITextView {
         action: #selector(submitMessageAlternate(_:))
       )
       submitAlternate.discoverabilityTitle = alternateSubmitTitle
-      submitAlternate.wantsPriorityOverSystemBehavior = true
-      commands.append(submitAlternate)
+      append(submitAlternate)
 
       let newline = UIKeyCommand(
         input: "\r",
@@ -129,8 +131,7 @@ private final class ComposerTextView: UITextView {
         action: #selector(insertNewline(_:))
       )
       newline.discoverabilityTitle = "New Line"
-      newline.wantsPriorityOverSystemBehavior = true
-      commands.append(newline)
+      append(newline)
     } else {
       let submit = UIKeyCommand(
         input: "\r",
@@ -138,8 +139,7 @@ private final class ComposerTextView: UITextView {
         action: #selector(submitMessage(_:))
       )
       submit.discoverabilityTitle = submitTitle
-      submit.wantsPriorityOverSystemBehavior = true
-      commands.append(submit)
+      append(submit)
 
       let submitAlternate = UIKeyCommand(
         input: "\r",
@@ -147,8 +147,7 @@ private final class ComposerTextView: UITextView {
         action: #selector(submitMessageAlternate(_:))
       )
       submitAlternate.discoverabilityTitle = alternateSubmitTitle
-      submitAlternate.wantsPriorityOverSystemBehavior = true
-      commands.append(submitAlternate)
+      append(submitAlternate)
     }
     if textPasteThresholdBytes > 0 {
       let pasteAsText = UIKeyCommand(
@@ -157,8 +156,7 @@ private final class ComposerTextView: UITextView {
         action: #selector(pasteInline(_:))
       )
       pasteAsText.discoverabilityTitle = "Paste as Text"
-      pasteAsText.wantsPriorityOverSystemBehavior = true
-      commands.append(pasteAsText)
+      append(pasteAsText)
     }
     return commands
   }
@@ -494,7 +492,10 @@ private final class ComposerTextView: UITextView {
 public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDropDelegate, UIGestureRecognizerDelegate {
   // This view reads `layoutManager`, which otherwise swaps a live TextKit 2 view to
   // TextKit 1 mid-edit; that swap can leave typed text laid out but never drawn.
-  private let textView = ComposerTextView(usingTextLayoutManager: false)
+  private let textView: ComposerTextView = {
+    if #available(iOS 16.0, *) { return ComposerTextView(usingTextLayoutManager: false) }
+    return ComposerTextView(frame: .zero, textContainer: nil)
+  }()
   private let placeholderLabel = UILabel()
   private var value = ""
   private var tokensJson = "[]"
