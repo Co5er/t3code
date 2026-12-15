@@ -503,4 +503,20 @@ const config: ExpoConfig = {
   },
 };
 
+if (repoEnv.T3CODE_IOS14 === "1") {
+  if (!isIosPersonalTeamBuild || iosBundleIdentifier !== "dev.co5er.relay14.modern") {
+    throw new Error("The iOS 14 build needs its own Personal Team application identifier.");
+  }
+  config.name = "Relay Modern";
+  config.scheme = "relay14-modern";
+  config.updates = { enabled: false };
+  config.ios = {
+    ...config.ios,
+    icon: variant.assets.appIcon,
+    appleTeamId: undefined,
+    associatedDomains: [],
+    entitlements: {},
+  };
+}
+
 export default config;

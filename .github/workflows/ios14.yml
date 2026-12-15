@@ -1,0 +1,89 @@
+name: iOS 14 modern
+on:
+  push:
+    branches: [ios14/a-modern]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios14-modern-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 85
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_NO_TYPESCRIPT_SETUP: "1"
+      APP_ROOT: apps/mobile
+      APP_ID: dev.co5er.relay14.modern
+      T3CODE_IOS14: "1"
+      T3CODE_IOS_PERSONAL_TEAM: "1"
+      T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID: dev.co5er.relay14.modern
+      T3CODE_MOBILE_UPDATES_ENABLED: "0"
+      RCT_USE_PREBUILT_RNCORE: "0"
+      RCT_USE_RN_DEP: "0"
+      RCT_BUILD_HERMES_FROM_SOURCE: "true"
+      EXPO_USE_PRECOMPILED_MODULES: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Prepare Apple build tools
+        run: |
+          xcodebuild -version
+          gem install cocoapods -v 1.16.2 --no-document
+          ruby -c compat/ios14/verify.rb
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts... --filter=@t3tools/monorepo
+      - name: Generate native project from the official Expo app
+        run: |
+          (cd apps/mobile && node node_modules/expo/bin/cli prebuild --platform ios --no-install)
+          ruby -c compat/ios14/native.rb
+          ruby compat/ios14/prebuild.rb
+      - name: Resolve native dependencies
+        run: |
+          cd "$APP_ROOT/ios"
+          pod install
+      - name: Compile device app and verify iOS 14 binaries
+        run: |
+          set -euo pipefail
+          cd "$APP_ROOT/ios"
+          projects=(*.xcodeproj)
+          scheme="${projects[0]%.xcodeproj}"
+          test -d "$scheme.xcworkspace"
+          xcodebuild -workspace "$scheme.xcworkspace" -scheme "$scheme" \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/Derived" -jobs 4 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= \
+            IPHONEOS_DEPLOYMENT_TARGET=14.0 COMPILER_INDEX_STORE_ENABLE=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/build.log" | \
+            awk '/error:|fatal error:|BUILD (FAILED|SUCCEEDED)|^=== BUILD TARGET/ {print; fflush()}'
+          cd "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos"
+          apps=(*.app)
+          test "${#apps[@]}" = 1
+          ruby "$GITHUB_WORKSPACE/compat/ios14/verify.rb" "${apps[0]}" "$APP_ID"
+          mkdir Payload
+          ditto "${apps[0]}" "Payload/${apps[0]}"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/Relay-modern-ios14.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-modern-ios14
+          path: ${{ runner.temp }}/Relay-modern-ios14.ipa
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: modern-compiler-log
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
+          retention-days: 3
