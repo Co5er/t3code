@@ -132,20 +132,16 @@ jobs:
         run: |
           cd "$APP_ROOT/ios"
           pod install
+          ruby "$GITHUB_WORKSPACE/compat/ios14/check-pods.rb"
+      - name: Compile the six backported modules with real Expo and React Native
+        run: |
+          cd "$APP_ROOT/ios"
+          bash "$GITHUB_WORKSPACE/compat/ios14/build-device.sh" modules
       - name: Compile device app and verify iOS 14 binaries
         run: |
           set -euo pipefail
           cd "$APP_ROOT/ios"
-          projects=(*.xcodeproj)
-          scheme="${projects[0]%.xcodeproj}"
-          test -d "$scheme.xcworkspace"
-          xcodebuild -workspace "$scheme.xcworkspace" -scheme "$scheme" \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/Derived" -jobs 4 \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= \
-            IPHONEOS_DEPLOYMENT_TARGET=14.0 COMPILER_INDEX_STORE_ENABLE=NO \
-            build 2>&1 | tee "$RUNNER_TEMP/build.log" | \
-            awk '/error:|fatal error:|BUILD (FAILED|SUCCEEDED)|^=== BUILD TARGET|Built target hermes(vm|c)$/ {print; fflush()}'
+          bash "$GITHUB_WORKSPACE/compat/ios14/build-device.sh" app
           cd "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos"
           apps=(*.app)
           test "${#apps[@]}" = 1
