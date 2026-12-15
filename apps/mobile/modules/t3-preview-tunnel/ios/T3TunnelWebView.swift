@@ -36,8 +36,7 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   private func attachWebView() {
     guard webView == nil, let proxyPort, let environmentId else { return }
     let configuration = WKWebViewConfiguration()
-    configuration.websiteDataStore = T3EnvironmentProxy.forEnvironment(environmentId)
-      .store(proxyPort: proxyPort)
+    T3EnvironmentProxy.forEnvironment(environmentId).configure(configuration, proxyPort: proxyPort)
     let webView = WKWebView(frame: bounds, configuration: configuration)
     webView.navigationDelegate = self
     webView.allowsBackForwardNavigationGestures = true
@@ -45,7 +44,7 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     webView.scrollView.contentInsetAdjustmentBehavior = .never
     webView.isOpaque = false
     applyTopInset(to: webView)
-    webView.isInspectable = true
+    if #available(iOS 16.4, *) { webView.isInspectable = true }
     addSubview(webView)
     self.webView = webView
     observations = [
@@ -54,12 +53,14 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
       webView.observe(\.isLoading) { [weak self] _, _ in self?.reportNavigation() },
       webView.observe(\.canGoBack) { [weak self] _, _ in self?.reportNavigation() },
       webView.observe(\.canGoForward) { [weak self] _, _ in self?.reportNavigation() },
-      webView.observe(\.themeColor) { [weak self] _, _ in self?.reportNavigation() },
-      webView.observe(\.underPageBackgroundColor) { [weak self] _, _ in self?.reportNavigation() },
       webView.scrollView.observe(\.contentOffset) { [weak self] scrollView, _ in
         self?.reportScroll(scrollView)
       },
     ]
+    if #available(iOS 15.0, *) {
+      observations.append(webView.observe(\.themeColor) { [weak self] _, _ in self?.reportNavigation() })
+      observations.append(webView.observe(\.underPageBackgroundColor) { [weak self] _, _ in self?.reportNavigation() })
+    }
     if let pendingUrl { load(pendingUrl) }
   }
 
@@ -164,6 +165,12 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
 
   private func reportNavigation() {
     guard let webView else { return }
+    let tint: UIColor?
+    if #available(iOS 15.0, *) {
+      tint = webView.themeColor ?? webView.underPageBackgroundColor
+    } else {
+      tint = webView.backgroundColor
+    }
     onNavigationChange([
       "url": webView.url.map(T3Loopback.shown)?.absoluteString ?? "",
       "title": webView.title ?? "",
@@ -171,7 +178,7 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
       "canGoBack": webView.canGoBack,
       "canGoForward": webView.canGoForward,
       // What Safari tints its bar with: the page's theme-color, else its background.
-      "pageColor": Self.hex(webView.themeColor ?? webView.underPageBackgroundColor) ?? "",
+      "pageColor": Self.hex(tint) ?? "",
     ])
   }
 
@@ -267,18 +274,29 @@ private final class T3EnvironmentProxy {
   private var waiting: [(UInt16) -> Void] = []
   private var dataStore: WKWebsiteDataStore?
 
-  func store(proxyPort: UInt16) -> WKWebsiteDataStore {
-    if let dataStore { return dataStore }
-    let store = WKWebsiteDataStore.nonPersistent()
-    var proxy = ProxyConfiguration(
-      socksv5Proxy: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: proxyPort)!)
-    )
-    // Only the stand-in host belongs to the environment; everything else loads directly.
-    proxy.matchDomains = [T3Loopback.standInHost]
-    proxy.allowFailover = false
-    store.proxyConfigurations = [proxy]
+  private var legacySession: T3PreviewSession?
+
+  @MainActor
+  func configure(_ configuration: WKWebViewConfiguration, proxyPort: UInt16) {
+    let store = dataStore ?? WKWebsiteDataStore.nonPersistent()
+    if #available(iOS 17.0, *) {
+      if dataStore == nil {
+        var proxy = ProxyConfiguration(
+          socksv5Proxy: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: proxyPort)!)
+        )
+        proxy.matchDomains = [T3Loopback.standInHost]
+        proxy.allowFailover = false
+        store.proxyConfigurations = [proxy]
+      }
+    } else {
+      let session = legacySession ?? T3PreviewSession(port: proxyPort)
+      legacySession = session
+      for scheme in T3Loopback.schemes.keys {
+        configuration.setURLSchemeHandler(session, forURLScheme: scheme)
+      }
+    }
     dataStore = store
-    return store
+    configuration.websiteDataStore = store
   }
 
   func attach(_ view: T3TunnelWebView, onReady: @escaping (UInt16) -> Void) {
@@ -345,38 +363,4 @@ private final class T3EnvironmentProxy {
 
 private struct WeakView {
   weak var view: T3TunnelWebView?
-}
-
-/// Real iPhones never send loopback addresses to a webview's proxy (the simulator does), so the
-/// view loads them under a stand-in host the proxy does carry, and shows `localhost` instead.
-/// It is as long as `localhost`, so the proxy can swap the two in plain HTTP without
-/// changing a message's length.
-enum T3Loopback {
-  static let standInHost = "t3lo.test"
-
-  static func isLoopbackHost(_ host: String) -> Bool {
-    let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-    if host == "localhost" || host.hasSuffix(".localhost") { return true }
-    if let address = IPv4Address(host) { return address.rawValue.first == 127 }
-    if let address = IPv6Address(host) { return address.isLoopback }
-    return false
-  }
-
-  static func standIn(_ url: URL) -> URL {
-    guard let host = url.host(percentEncoded: false), isLoopbackHost(host) else { return url }
-    return replacingHost(url, with: standInHost)
-  }
-
-  static func shown(_ url: URL) -> URL {
-    guard url.host(percentEncoded: false)?.lowercased() == standInHost else { return url }
-    return replacingHost(url, with: "localhost")
-  }
-
-  private static func replacingHost(_ url: URL, with host: String) -> URL {
-    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-      return url
-    }
-    components.host = host
-    return components.url ?? url
-  }
 }

@@ -59,7 +59,7 @@ private enum TerminalHardwareKeyEncoder {
     action: Selector
   ) -> UIKeyCommand {
     let command = UIKeyCommand(input: input, modifierFlags: modifierFlags, action: action)
-    command.wantsPriorityOverSystemBehavior = true
+    if #available(iOS 15.0, *) { command.wantsPriorityOverSystemBehavior = true }
     return command
   }
 
@@ -204,7 +204,7 @@ private extension UIColor {
   }
 }
 
-public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInteractionDelegate {
+public final class T3TerminalView: ExpoView, UITextFieldDelegate {
   private static let minimumVerticalScrollStepPoints: CGFloat = 18
   private static let verticalScrollStepMultiplier: CGFloat = 1.15
 
@@ -213,7 +213,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
   private let focusTapGesture = UITapGestureRecognizer()
   private let scrollPanGesture = UIPanGestureRecognizer()
   private let editMenuGesture = UILongPressGestureRecognizer()
-  private lazy var editMenuInteraction = UIEditMenuInteraction(delegate: self)
   private var lastViewportSize: CGSize = .zero
   private var lastContentScale: CGFloat = 0
   private var lastReportedGrid: (cols: Int, rows: Int)?
@@ -394,10 +393,14 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     scrollPanGesture.maximumNumberOfTouches = 1
     scrollPanGesture.cancelsTouchesInView = false
     terminalViewport.addGestureRecognizer(scrollPanGesture)
-    editMenuGesture.addTarget(self, action: #selector(handleViewportLongPress(_:)))
-    terminalViewport.addGestureRecognizer(editMenuGesture)
-    terminalViewport.addInteraction(editMenuInteraction)
-    focusTapGesture.require(toFail: editMenuGesture)
+    if #available(iOS 16.0, *) {
+      editMenuGesture.addTarget(self, action: #selector(handleViewportLongPress(_:)))
+      terminalViewport.addGestureRecognizer(editMenuGesture)
+      terminalViewport.addInteraction(UIEditMenuInteraction(delegate: self))
+      focusTapGesture.require(toFail: editMenuGesture)
+    } else {
+      terminalViewport.addInteraction(UIContextMenuInteraction(delegate: self))
+    }
 
     addSubview(terminalViewport)
     addSubview(inputField)
@@ -542,25 +545,42 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     }
   }
 
+  private func captureMenuText() {
+    // Freeze the text the user pressed on; output keeps streaming while the menu is open.
+    menuText = readViewportText().flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+  }
+
+  @available(iOS 16.0, *)
   @objc
   private func handleViewportLongPress(_ gesture: UILongPressGestureRecognizer) {
     guard gesture.state == .began else { return }
-    // Freeze the text the user pressed on; output keeps streaming while the menu is open.
-    menuText = readViewportText().flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+    captureMenuText()
     guard menuText != nil || canPaste else { return }
-    editMenuInteraction.presentEditMenu(
+    let interaction = terminalViewport.interactions.compactMap { $0 as? UIEditMenuInteraction }.first
+    interaction?.presentEditMenu(
       with: UIEditMenuConfiguration(identifier: nil, sourcePoint: gesture.location(in: terminalViewport))
     )
   }
 
+  @available(iOS 16.0, *)
   public func editMenuInteraction(
     _ interaction: UIEditMenuInteraction,
     menuFor configuration: UIEditMenuConfiguration,
     suggestedActions: [UIMenuElement]
   ) -> UIMenu? {
+    editMenu(suggestedActions: suggestedActions)
+  }
+
+  private func editMenu(suggestedActions: [UIMenuElement]) -> UIMenu? {
     // The hidden input field would otherwise add actions such as Scan Text or Writing Tools.
     // Keep the system Paste command: unlike a custom action, it reads without a paste prompt.
     var children: [UIMenuElement] = Self.pasteCommand(in: suggestedActions).map { [$0] } ?? []
+    if #unavailable(iOS 16.0), children.isEmpty, canPaste {
+      children.append(UIAction(title: "Paste", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in
+        guard let self, self.canPaste else { return }
+        self.inputField.paste(nil)
+      })
+    }
     if let text = menuText {
       children.append(
         UIAction(title: "Select Text", image: UIImage(systemName: "text.cursor")) { [weak self] _ in
@@ -977,6 +997,22 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
       return url.path
     } catch {
       return nil
+    }
+  }
+}
+
+@available(iOS 16.0, *)
+extension T3TerminalView: UIEditMenuInteractionDelegate {}
+
+extension T3TerminalView: UIContextMenuInteractionDelegate {
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    configurationForMenuAtLocation location: CGPoint
+  ) -> UIContextMenuConfiguration? {
+    captureMenuText()
+    guard menuText != nil || canPaste else { return nil }
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] actions in
+      self?.editMenu(suggestedActions: actions)
     }
   }
 }

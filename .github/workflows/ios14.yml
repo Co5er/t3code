@@ -8,11 +8,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios14-modern-${{ github.ref }}
+  group: ios14-modern-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[ios14-sdk]') && 'sdk' || 'native' }}
   cancel-in-progress: true
 
 jobs:
   terminal:
+    if: ${{ !contains(github.event.head_commit.message, '[ios14-sdk]') }}
     runs-on: macos-15-intel
     timeout-minutes: 50
     steps:
@@ -39,8 +40,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  sdk:
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - name: Fetch the iOS compatibility fixtures and native modules
+        run: |
+          git init -q
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- compat/ios14 apps/mobile/modules/t3-terminal apps/mobile/modules/t3-preview-tunnel
+      - name: Typecheck iOS 14.0 APIs using the SDK and Expo view fixture
+        run: bash compat/ios14/check-native.sh
+      - name: Exercise the legacy WebKit path against an isolated desktop fixture
+        if: ${{ !cancelled() }}
+        run: |
+          preview=apps/mobile/modules/t3-preview-tunnel/ios
+          xcrun swiftc -swift-version 5 "$preview/T3Loopback.swift" "$preview/T3PreviewSession.swift" \
+            "$preview/T3SocksListener.swift" compat/ios14/check-preview.swift -o "$RUNNER_TEMP/check-preview"
+          "$RUNNER_TEMP/check-preview"
+
   build:
-    needs: terminal
+    needs: [terminal, sdk]
     if: ${{ !contains(github.event.head_commit.message, '[ios14-native]') }}
     runs-on: macos-26-intel
     timeout-minutes: 155
