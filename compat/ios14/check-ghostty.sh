@@ -9,11 +9,18 @@ int main(int argc, char **argv) {
   return ghostty_init(argc, argv);
 }
 EOF
-sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-xcrun --sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot "$sdk" \
-  -I"$kit/ios-arm64/Headers" "$RUNNER_TEMP/terminal-link.c" "$kit/ios-arm64/libghostty-fat.a" \
-  -Wl,-u,_ghostty_surface_feed_data -Wl,-u,_ghostty_surface_new -Wl,-u,_ghostty_surface_set_size \
-  -framework CoreText -framework CoreGraphics -framework CoreFoundation -framework QuartzCore \
-  -framework Foundation -framework IOSurface -framework Metal -framework MetalKit -framework UIKit \
-  -lc++ -lz -o "$RUNNER_TEMP/terminal-link"
-xcrun otool -l "$RUNNER_TEMP/terminal-link" | grep -A 5 LC_BUILD_VERSION
+link_slice() {
+  local sdk="$1" suffix="$2" headers="$kit/ios-arm64$2/Headers"
+  local executable="$RUNNER_TEMP/terminal-link-$sdk"
+  xcrun --sdk "$sdk" clang -target "arm64-apple-ios14.0$suffix" \
+    -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" \
+    -I"$headers" "$RUNNER_TEMP/terminal-link.c" "$kit/ios-arm64$suffix/libghostty-fat.a" \
+    -Wl,-u,_ghostty_surface_feed_data -Wl,-u,_ghostty_surface_new -Wl,-u,_ghostty_surface_set_size \
+    -framework CoreText -framework CoreGraphics -framework CoreFoundation -framework QuartzCore \
+    -framework Foundation -framework IOSurface -framework Metal -framework MetalKit -framework UIKit \
+    -lc++ -lz -o "$executable"
+  xcrun vtool -show-build "$executable" | tee "$executable.version"
+  grep -Eq 'minos[[:space:]]+14\.0(\.0)?$' "$executable.version"
+}
+link_slice iphoneos ""
+link_slice iphonesimulator "-simulator"

@@ -41,7 +41,7 @@ jobs:
           retention-days: 7
 
   sdk:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 18
     steps:
       - name: Fetch the iOS compatibility fixtures and native modules
@@ -62,7 +62,7 @@ jobs:
 
   build:
     needs: [terminal, sdk]
-    if: ${{ !contains(github.event.head_commit.message, '[ios14-native]') }}
+    if: ${{ success() && !contains(github.event.head_commit.message, '[ios14-native]') && !contains(github.event.head_commit.message, '[ios14-sdk]') }}
     runs-on: macos-26-intel
     timeout-minutes: 155
     env:
