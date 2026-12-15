@@ -41,8 +41,10 @@ jobs:
           retention-days: 7
 
   sdk:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - name: Fetch the iOS compatibility fixtures and native modules
         run: |

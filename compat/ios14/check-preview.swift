@@ -4,7 +4,7 @@ import Network
 import WebKit
 
 // A private, in-process substitute for the desktop side of a preview. It only
-// serves two fixed documents and never connects to a port supplied by a page.
+// serves fixed documents and never connects to a port supplied by a page.
 private final class Fixture {
   let listener: NWListener
 
@@ -34,12 +34,28 @@ private final class Fixture {
       let body: String
       let type: String
       if request.hasPrefix("GET /preview/ ") {
-        body = "<html><head><script src=\"ready.js\"></script></head><body>Fixture</body></html>"
+        body = """
+          <!doctype html><title>loading</title>
+          <script src="ready.js"></script>
+          <script type="module" src="/preview/module.js"></script>
+          <body>Fixture</body>
+          """
         type = "text/html"
-      } else {
-        precondition(request.hasPrefix("GET /preview/ready.js "))
+      } else if request.hasPrefix("GET /preview/ready.js ") {
         body = "document.title = 'relay-ready'"
         type = "application/javascript"
+      } else if request.hasPrefix("GET /preview/module.js ") {
+        body = """
+          const report = text => window.webkit.messageHandlers.result.postMessage(text);
+          fetch('./value.json?q=1').then(r => r.json())
+            .then(data => report(document.title + ':' + data.value))
+            .catch(e => report('fetch failed ' + e.name));
+          """
+        type = "application/javascript"
+      } else {
+        precondition(request.hasPrefix("GET /preview/value.json?q=1 "))
+        body = #"{"value":"module-ready"}"#
+        type = "application/json"
       }
       let reply = "HTTP/1.1 200 OK\r\nContent-Type: \(type)\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
       let frame = NWProtocolWebSocket.Metadata(opcode: .binary)
@@ -55,7 +71,7 @@ private final class Fixture {
 
 @main
 @MainActor
-private final class PreviewProbe: NSObject, WKNavigationDelegate {
+private final class PreviewProbe: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
   private var webView: WKWebView?
   private var tunnel: T3SocksListener?
   private let fixture = try! Fixture()
@@ -99,6 +115,7 @@ private final class PreviewProbe: NSObject, WKNavigationDelegate {
   private func load(port: UInt16) {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .nonPersistent()
+    config.userContentController.add(self, name: "result")
     let handler = T3PreviewSession(port: port)
     for scheme in T3Loopback.schemes.keys { config.setURLSchemeHandler(handler, forURLScheme: scheme) }
     let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 390, height: 800), configuration: config)
@@ -110,15 +127,13 @@ private final class PreviewProbe: NSObject, WKNavigationDelegate {
     view.load(request)
   }
 
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    webView.evaluateJavaScript("document.title") { title, error in
-      guard error == nil, (title as? String) == "relay-ready" else {
-        print("Fixture script missing", T3TunnelDiagnostics.shared.summary)
-        exit(1)
-      }
-      print("WebKit loaded HTML and a relative script through the T3 SOCKS and WebSocket path")
-      exit(0)
+  func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard message.frameInfo.isMainFrame, message.body as? String == "relay-ready:module-ready" else {
+      print("Fixture failed", message.body, T3TunnelDiagnostics.shared.summary)
+      exit(1)
     }
+    print("WebKit loaded HTML, a relative script, a JS module and fetch JSON through SOCKS and WebSocket")
+    exit(0)
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
