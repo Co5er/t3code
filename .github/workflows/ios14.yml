@@ -1,0 +1,87 @@
+name: iOS 14 classic
+on:
+  push:
+    branches: [ios14/b-legacy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios14-classic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_NO_TYPESCRIPT_SETUP: "1"
+      APP_ROOT: compat/ios14
+      APP_ID: dev.co5er.relay14.classic
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      RCT_NEW_ARCH_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Prepare Apple build tools
+        run: |
+          xcodebuild -version
+          gem install cocoapods -v 1.16.2 --no-document
+          ruby -c compat/ios14/verify.rb
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+          cache: npm
+          cache-dependency-path: compat/ios14/package-lock.json
+      - name: Install isolated React 18 runtime and compile shared code
+        working-directory: compat/ios14
+        run: |
+          npm ci --no-audit --no-fund
+          npm run shared
+          npm test
+          npm run prebuild:ios
+      - name: Resolve native dependencies
+        run: |
+          cd "$APP_ROOT/ios"
+          pod install
+      - name: Compile device app and verify iOS 14 binaries
+        run: |
+          set -euo pipefail
+          cd "$APP_ROOT/ios"
+          projects=(*.xcodeproj)
+          scheme="${projects[0]%.xcodeproj}"
+          test -d "$scheme.xcworkspace"
+          xcodebuild -workspace "$scheme.xcworkspace" -scheme "$scheme" \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/Derived" -jobs 4 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= \
+            IPHONEOS_DEPLOYMENT_TARGET=14.0 COMPILER_INDEX_STORE_ENABLE=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/build.log" | \
+            awk '/error:|fatal error:|BUILD (FAILED|SUCCEEDED)|^=== BUILD TARGET/ {print; fflush()}'
+          cd "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos"
+          apps=(*.app)
+          test "${#apps[@]}" = 1
+          ruby "$GITHUB_WORKSPACE/compat/ios14/verify.rb" "${apps[0]}" "$APP_ID"
+          mkdir Payload
+          ditto "${apps[0]}" "Payload/${apps[0]}"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/Relay-classic-ios14.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-classic-ios14
+          path: ${{ runner.temp }}/Relay-classic-ios14.ipa
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: classic-compiler-log
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
+          retention-days: 3

@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Relay Classic",
+    "slug": "relay-classic-ios14",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "platforms": ["ios"],
+    "jsEngine": "hermes",
+    "scheme": "relay14-classic",
+    "updates": { "enabled": false },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "dev.co5er.relay14.classic",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "连接本地网络中的 T3 Code 桌面端。",
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+      }
+    },
+    "plugins": [
+      ["expo-build-properties", { "ios": { "deploymentTarget": "14.0" } }],
+      [
+        "expo-camera",
+        { "cameraPermission": "扫描电脑上的一次性配对二维码。", "microphonePermission": false }
+      ],
+      "expo-secure-store"
+    ]
+  }
+}
