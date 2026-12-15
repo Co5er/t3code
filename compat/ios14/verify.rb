@@ -1,11 +1,16 @@
 # Inspect every binary that ships, including Hermes. A matching Info.plist
 # alone is not proof that the dynamic loader can open the package on iOS 14.
 require "open3"
-require "xcodeproj"
+require "CFPropertyList"
+
+def load_info(directory)
+  list = CFPropertyList::List.new(file: File.join(directory, "Info.plist"))
+  CFPropertyList.native_types(list.value)
+end
 
 app, expected = ARGV
 abort "Missing application bundle" unless app&.end_with?(".app") && File.directory?(app)
-info = Xcodeproj::Plist.read_from_path(File.join(app, "Info.plist"))
+info = load_info(app)
 abort "Unexpected bundle identifier" unless info.fetch("CFBundleIdentifier") == expected
 target = Gem::Version.new("14.0")
 abort "Unexpected iOS target" unless Gem::Version.new(info.fetch("MinimumOSVersion")) == target
@@ -13,7 +18,7 @@ abort "Missing embedded JS" unless File.size?(File.join(app, "main.jsbundle"))
 main = File.join(app, info.fetch("CFBundleExecutable"))
 binaries = [main] + Dir.glob("#{app}/**/*.dylib")
 Dir.glob("#{app}/**/*.{framework,appex}").each do |dir|
-  plist = Xcodeproj::Plist.read_from_path(File.join(dir, "Info.plist"))
+  plist = load_info(dir)
   binaries << File.join(dir, plist.fetch("CFBundleExecutable"))
 end
 binaries.each do |binary|

@@ -1,0 +1,10 @@
+// Run in the same compilation unit as ExpoColorPatterns.swift on the build host.
+let rgb = "RGBA(10%, +2, .5, 60%)".relayColorMatch(of: rgbCommaRegex)
+precondition(rgb?.1 == "10%" && rgb?.2 == "+2" && rgb?.3 == ".5" && rgb?.4 == "60%")
+let opaque = "rgb(0 128 255)".relayColorMatch(of: rgbSpaceRegex)
+precondition(opaque?.2 == "128" && opaque?.4 == nil)
+precondition("hsla(-30, 25%, 50%, .3)".relayColorMatch(of: hslCommaRegex)?.2 == "25")
+precondition("hsl(45 20% 0%/1)".relayColorMatch(of: hslSpaceRegex)?.4 == "1")
+precondition("hwb(240 2% 3% / 80%)".relayColorMatch(of: hwbRegex)?.3 == "3")
+precondition("hwb(240 2 3)".relayColorMatch(of: hwbRegex) == nil)
+precondition("rgb(0,0,255) trailing".relayColorMatch(of: rgbCommaRegex) == nil)

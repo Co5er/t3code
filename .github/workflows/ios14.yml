@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26-intel
-    timeout-minutes: 85
+    timeout-minutes: 155
     env:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
@@ -55,6 +55,13 @@ jobs:
           (cd apps/mobile && node node_modules/expo/bin/cli prebuild --platform ios --no-install)
           ruby -c compat/ios14/native.rb
           ruby compat/ios14/prebuild.rb
+      - name: Backport Expo color parsing, upload progress and scene geometry
+        run: |
+          cat compat/ios14/ExpoColorPatterns.swift compat/ios14/check-colors.swift > "$RUNNER_TEMP/colors.swift"
+          xcrun swift "$RUNNER_TEMP/colors.swift"
+          xcrun --sdk iphoneos swiftc -target arm64-apple-ios14.0 -typecheck compat/ios14/ExpoColorPatterns.swift
+          core=$(cd apps/mobile && node -p 'require("node:path").dirname(require.resolve("expo-modules-core/package.json", {paths: [require.resolve("expo/package.json")]}))')
+          ruby compat/ios14/expo-core.rb "$core"
       - name: Resolve native dependencies
         run: |
           cd "$APP_ROOT/ios"
@@ -68,15 +75,18 @@ jobs:
           test -d "$scheme.xcworkspace"
           xcodebuild -workspace "$scheme.xcworkspace" -scheme "$scheme" \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/Derived" -jobs 4 \
+            -derivedDataPath "$RUNNER_TEMP/Derived" -jobs 4 -continueBuildingAfterErrors \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= \
-            IPHONEOS_DEPLOYMENT_TARGET=14.0 COMPILER_INDEX_STORE_ENABLE=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=14.0 COMPILER_INDEX_STORE_ENABLE=NO GCC_OPTIMIZATION_LEVEL=0 \
             build 2>&1 | tee "$RUNNER_TEMP/build.log" | \
-            awk '/error:|fatal error:|BUILD (FAILED|SUCCEEDED)|^=== BUILD TARGET/ {print; fflush()}'
+            awk '/error:|fatal error:|BUILD (FAILED|SUCCEEDED)|^=== BUILD TARGET|Built target hermes(vm|c)$/ {print; fflush()}'
           cd "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos"
           apps=(*.app)
           test "${#apps[@]}" = 1
-          ruby "$GITHUB_WORKSPACE/compat/ios14/verify.rb" "${apps[0]}" "$APP_ID"
+          if ! ruby "$GITHUB_WORKSPACE/compat/ios14/verify.rb" "${apps[0]}" "$APP_ID"; then
+            ditto -c -k --keepParent "${apps[0]}" "$RUNNER_TEMP/unchecked-app.zip"
+            exit 1
+          fi
           mkdir Payload
           ditto "${apps[0]}" "Payload/${apps[0]}"
           ditto -c -k --keepParent Payload "$RUNNER_TEMP/Relay-modern-ios14.ipa"
@@ -90,6 +100,8 @@ jobs:
         if: failure()
         with:
           name: modern-compiler-log
-          path: ${{ runner.temp }}/build.log
+          path: |
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/unchecked-app.zip
           if-no-files-found: ignore
           retention-days: 3
