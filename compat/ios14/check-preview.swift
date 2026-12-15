@@ -79,16 +79,21 @@ private final class PreviewProbe: NSObject, WKNavigationDelegate {
     }
     print("Preview address mapping and exclusions passed")
     fixture.listener.stateUpdateHandler = { [weak self] state in
-      guard case .ready = state, let self, let port = self.fixture.listener.port else { return }
-      let tunnel = T3SocksListener(requestAccess: { reply in
-        reply("ws://127.0.0.1:\(port.rawValue)/api/preview/tunnel")
-      })
-      self.tunnel = tunnel
-      tunnel.start(onReady: { [weak self] port in
-        DispatchQueue.main.async { self?.load(port: port) }
-      })
+      guard case .ready = state else { return }
+      DispatchQueue.main.async { self?.startTunnel() }
     }
     fixture.listener.start(queue: .main)
+  }
+
+  private func startTunnel() {
+    guard let port = fixture.listener.port else { preconditionFailure("No fixture port") }
+    let tunnel = T3SocksListener(requestAccess: { reply in
+      reply("ws://127.0.0.1:\(port.rawValue)/api/preview/tunnel")
+    })
+    self.tunnel = tunnel
+    tunnel.start(onReady: { [weak self] port in
+      DispatchQueue.main.async { self?.load(port: port) }
+    })
   }
 
   private func load(port: UInt16) {
