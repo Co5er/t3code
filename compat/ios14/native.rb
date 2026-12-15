@@ -11,7 +11,9 @@ module RelaySourceTarget
   def deployment_target(platform_name)
     declared = super
     return declared unless platform_name.to_s == "ios" && declared
-    return declared unless root.name.match?(/\A(React|RCT|Yoga|hermes-engine|Expo|EX[A-Z]|RN|T3|react-native-|fmt\z|glog\z|boost\z|DoubleConversion\z|SocketRocket\z|fast_float\z|FBLazyVector\z|FBReactNativeSpec\z|Nitro)/)
+    # EXUpdates resolves its EAS metadata pod even with OTA updates disabled.
+    return declared unless root.name == "EASClient" ||
+      root.name.match?(/\A(React|RCT|Yoga|hermes-engine|Expo|EX[A-Z]|RN|T3|react-native-|fmt\z|glog\z|boost\z|DoubleConversion\z|SocketRocket\z|fast_float\z|FBLazyVector\z|FBReactNativeSpec\z|Nitro)/)
     Gem::Version.new(declared.to_s) > Gem::Version.new("14.0") ? "14.0" : declared
   end
 end
