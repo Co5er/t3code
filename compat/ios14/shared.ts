@@ -1,3 +1,7 @@
+// Effect initializes its UTF-8 codec as soon as the pairing module loads.
+// SDK 51's Hermes environment does not provide these globals.
+import "fast-text-encoding";
+
 // Keep the current desktop wire semantics. Only the platform-free modules
 // enter the React 18 bundle, never the monorepo's second React installation.
 export {
