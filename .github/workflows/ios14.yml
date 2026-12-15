@@ -24,9 +24,15 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       RCT_NEW_ARCH_ENABLED: "0"
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      # Some vendored gitlinks in .repos have no .gitmodules entry, which
+      # breaks checkout's credential cleanup. Fetch the public commit anonymously.
+      - name: Fetch the exact public source commit
+        run: |
+          git init -q
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"
