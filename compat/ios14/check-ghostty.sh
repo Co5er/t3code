@@ -12,6 +12,11 @@ EOF
 link_slice() {
   local sdk="$1" suffix="$2" headers="$kit/ios-arm64$2/Headers"
   local executable="$RUNNER_TEMP/terminal-link-$sdk"
+  # The independent Swift API check imports the headers in the T3 checkout.
+  local reference="apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework"
+  for file in ghostty.h module.modulemap; do
+    cmp "$reference/ios-arm64$suffix/Headers/$file" "$headers/$file"
+  done
   xcrun --sdk "$sdk" clang -target "arm64-apple-ios14.0$suffix" \
     -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" \
     -I"$headers" "$RUNNER_TEMP/terminal-link.c" "$kit/ios-arm64$suffix/libghostty-fat.a" \
