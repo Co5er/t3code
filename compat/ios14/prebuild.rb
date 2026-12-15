@@ -19,6 +19,12 @@ Dir.chdir(File.expand_path("../../apps/mobile/ios", __dir__)) do
   marker = "require_relative '../../../compat/ios14/native'"
   unless podfile.include?(marker)
     abort "Expected SDK 58 prebuild" unless podfile.include?("react_native_post_install(")
+    # Clerk's podspec registers its iOS 17 Swift packages before Expo drops
+    # the incompatible pod. This direct-pairing build has no Clerk account.
+    abort "Missing Expo autolinking" unless podfile.sub!(
+      /^  use_expo_modules!$/,
+      "  use_expo_modules!(exclude: ['@clerk/expo-native-components'])"
+    )
     File.write("Podfile", "#{marker}\n#{podfile}")
   end
   File.write("Podfile.properties.json", JSON.pretty_generate(properties))
