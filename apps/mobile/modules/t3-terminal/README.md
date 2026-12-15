@@ -40,6 +40,19 @@ The script builds Ghostty with Zig 0.16.0, strips the iOS archives, and replaces
 `ios-arm64` and `ios-arm64-simulator` slices. Xcode's Metal toolchain must be installed; if `metal`
 fails, run `xcodebuild -downloadComponent MetalToolchain`.
 
+### iOS 14 compatibility branch
+
+The checked-in binaries still require iOS 16. On the `ios14/a-modern` branch, use the
+[compatibility workflow](../../../../.github/workflows/ios14.yml) to build the app. It stages a
+source rebuild of this same revision outside the checkout, verifies each device and simulator
+object and links both slices. It installs the verified framework in the disposable app checkout
+before Expo prebuild. The `ghostty-ios14` artifact contains the contents of `GhosttyKit.xcframework`.
+
+For a quick push, include `[ios14-sdk]` in the commit message to run only the iPhone SDK and
+WebKit probes, or `[ios14-native]` to also rebuild or restore and link Ghostty. Omit both tags
+to run the full device build after the probes pass. The SDK probe uses a minimal Expo interface,
+so the app build and an iOS 14 device test are still needed to validate rendering and input.
+
 ## Rebuilding libghostty-vt for Android
 
 The checked-in Android shared libraries and headers are pinned to the revision recorded in
