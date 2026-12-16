@@ -1,0 +1,1919 @@
+--- a/ios/Alert/Alert.swift
++++ b/ios/Alert/Alert.swift
+@@ -6,15 +6,7 @@
+   @State private var isPresented: Bool = false
+
+   var body: some View {
+-    triggerContent
+-      .alert(
+-        props.title,
+-        isPresented: $isPresented
+-      ) {
+-        actionsContent
+-      } message: {
+-        messageContent
+-      }
++    presentation
+       .onAppear {
+         isPresented = props.isPresented
+       }
+@@ -26,6 +18,24 @@
+       .onChange(of: props.isPresented) { newValue in
+         isPresented = newValue
+       }
++  }
++
++  @ViewBuilder
++  private var presentation: some View {
++    if #available(iOS 15, *) {
++      triggerContent
++        .alert(
++          props.title,
++          isPresented: $isPresented
++        ) {
++          actionsContent
++        } message: {
++          messageContent
++        }
++    } else {
++      triggerContent.relayDialog(props.title, visible: $isPresented,
++                                 message: messageContent, actions: actionsContent)
++    }
+   }
+
+   @ViewBuilder
+--- a/ios/BackgroundView.swift
++++ b/ios/BackgroundView.swift
+@@ -16,9 +16,7 @@
+
+   public var body: some View {
+     baseContent
+-      .background(alignment: props.alignment?.toAlignment() ?? .center) {
+-        backgroundContent
+-      }
++      .background(backgroundContent, alignment: props.alignment?.toAlignment() ?? .center)
+   }
+
+   @ViewBuilder
+--- a/ios/BottomSheetView.swift
++++ b/ios/BottomSheetView.swift
+@@ -96,7 +96,11 @@
+   @ViewBuilder
+   private var presentedContent: some View {
+     if let background = props.children?.slot("presentationBackground") {
+-      sheetContent.presentationBackground { background }
++      if #available(iOS 16.4, *) {
++        sheetContent.presentationBackground { background }
++      } else {
++        sheetContent.background(background.ignoresSafeArea())
++      }
+     } else {
+       sheetContent
+     }
+--- a/ios/Button/Button.swift
++++ b/ios/Button/Button.swift
+@@ -4,6 +4,7 @@
+ import ExpoModulesCore
+
+ public struct Button: ExpoSwiftUI.View {
++  @Environment(\.relayDismiss) private var relayDismiss
+   @ObservedObject public var props: ButtonProps
+
+   public init(props: ButtonProps) {
+@@ -11,21 +12,38 @@
+   }
+
+   public var body: some View {
+-    if let label = props.label {
+-      if let systemImage = props.systemImage {
+-        SwiftUI.Button(label, systemImage: systemImage, role: props.role?.toNativeRole()) {
+-          props.onButtonPress()
++    if #available(iOS 15, *) {
++      if let label = props.label {
++        if let systemImage = props.systemImage {
++          SwiftUI.Button(label, systemImage: systemImage, role: props.role?.toNativeRole()) {
++            props.onButtonPress()
++          }
++        } else {
++          SwiftUI.Button(label, role: props.role?.toNativeRole()) {
++            props.onButtonPress()
++          }
+         }
+       } else {
+-        SwiftUI.Button(label, role: props.role?.toNativeRole()) {
+-          props.onButtonPress()
+-        }
++        labelLessButton
+       }
+     } else {
+-      labelLessButton
++      SwiftUI.Button(action: {
++        props.onButtonPress()
++        relayDismiss?()
++      }) {
++        if let label = props.label {
++          if let systemImage = props.systemImage {
++            Label(label, systemImage: systemImage)
++          } else {
++            Text(label)
++          }
++        } else { Children() }
++      }
++      .foregroundColor(props.role == .destructive ? .red : nil)
+     }
+   }
+
++  @available(iOS 15, *)
+   @ViewBuilder
+   private var labelLessButton: some View {
+     if #available(iOS 26.0, tvOS 26.0, macOS 26.0, *),
+--- a/ios/Button/ButtonProps.swift
++++ b/ios/Button/ButtonProps.swift
+@@ -9,6 +9,7 @@
+   case cancel
+   case close
+
++  @available(iOS 15, *)
+   public func toNativeRole() -> SwiftUI.ButtonRole? {
+     switch self {
+     case .default:
+--- a/ios/ChartView.swift
++++ b/ios/ChartView.swift
+@@ -240,6 +240,8 @@
+       .if(!props.showLegend) { chart in
+         chart.chartLegend(.hidden)
+       }
++    } else {
++      RelayUsage(props: props)
+     }
+   }
+
+--- a/ios/ConfirmationDialog/ConfirmationDialog.swift
++++ b/ios/ConfirmationDialog/ConfirmationDialog.swift
+@@ -6,16 +6,7 @@
+   @State private var isPresented: Bool = false
+
+   var body: some View {
+-    triggerContent
+-      .confirmationDialog(
+-        props.title,
+-        isPresented: $isPresented,
+-        titleVisibility: props.titleVisibility.toVisibility()
+-      ) {
+-        actionsContent
+-      } message: {
+-        messageContent
+-      }
++    presentation
+       .onAppear {
+         isPresented = props.isPresented
+       }
+@@ -27,6 +18,25 @@
+       .onChange(of: props.isPresented) { newValue in
+         isPresented = newValue
+       }
++  }
++
++  @ViewBuilder
++  private var presentation: some View {
++    if #available(iOS 15, *) {
++      triggerContent
++        .confirmationDialog(
++          props.title,
++          isPresented: $isPresented,
++          titleVisibility: props.titleVisibility.toVisibility()
++        ) {
++          actionsContent
++        } message: {
++          messageContent
++        }
++    } else {
++      triggerContent.relayDialog(props.titleVisibility == .hidden ? "" : props.title, visible: $isPresented,
++                                 message: messageContent, actions: actionsContent)
++    }
+   }
+
+   @ViewBuilder
+--- a/ios/Convertibles/ScrollIndicatorVisibilityOptions.swift
++++ b/ios/Convertibles/ScrollIndicatorVisibilityOptions.swift
+@@ -7,6 +7,7 @@
+   case hidden
+   case never
+
++  @available(iOS 16, *)
+   func toVisibility() -> ScrollIndicatorVisibility {
+     switch self {
+     case .automatic:
+--- a/ios/Convertibles/ShapeStyleValue.swift
++++ b/ios/Convertibles/ShapeStyleValue.swift
+@@ -22,6 +22,7 @@
+   /**
+    Returns `nil` when the style is not available on the running platform.
+    */
++  @available(iOS 15, *)
+   func toShapeStyle() -> AnyShapeStyle? {
+     switch self {
+     case .primary:
+@@ -52,6 +53,7 @@
+   /**
+    Returns `nil` when the material is not available on the running platform.
+    */
++  @available(iOS 15, *)
+   func toShapeStyle() -> AnyShapeStyle? {
+     switch self {
+     case .ultraThin:
+@@ -96,6 +98,7 @@
+    Resolves the style, or returns `nil` when the fields it needs are missing or the style is not
+    available on the running platform. Callers leave the view untouched in that case.
+    */
++  @available(iOS 15, *)
+   func toAnyShapeStyle() -> AnyShapeStyle? {
+     switch type {
+     case .color:
+--- a/ios/Convertibles/ToolbarItemPlacementOptions.swift
++++ b/ios/Convertibles/ToolbarItemPlacementOptions.swift
+@@ -44,7 +44,8 @@
+ #if os(tvOS)
+       return .automatic
+ #else
+-      return .secondaryAction
++      if #available(iOS 16, *) { return .secondaryAction }
++      return .automatic
+ #endif
+
+     case .status:
+@@ -59,7 +60,8 @@
+
+     case .keyboard:
+ #if os(iOS)
+-      return .keyboard
++      if #available(iOS 15, *) { return .keyboard }
++      return .automatic
+ #else
+       return .automatic
+ #endif
+--- a/ios/Convertibles/VisibilityOptions.swift
++++ b/ios/Convertibles/VisibilityOptions.swift
+@@ -6,6 +6,7 @@
+   case visible
+   case hidden
+
++  @available(iOS 15, *)
+   func toVisibility() -> Visibility {
+     switch self {
+     case .automatic:
+--- a/ios/DataListForEachView.swift
++++ b/ios/DataListForEachView.swift
+@@ -197,7 +197,7 @@
+         DataListForEachItemView(props: props)
+           .id(itemKey)
+           .background(
+-            Color.clear.onGeometryChange(
++            Color.clear.relayGeometry(
+               for: CGFloat.self,
+               of: { axis == .horizontal ? $0.size.width : $0.size.height },
+               action: { size in window.measure(size, for: itemKey, revision: revision) }
+--- a/ios/DatePickerView.swift
++++ b/ios/DatePickerView.swift
+@@ -182,6 +182,7 @@
+     }
+   }
+
++  @available(iOS 16, *)
+   func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIDatePicker, context: Context) -> CGSize? {
+     let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+     let size = uiView.systemLayoutSizeFitting(
+--- a/ios/HStackView.swift
++++ b/ios/HStackView.swift
+@@ -44,7 +44,7 @@
+   }
+
+   public var body: some View {
+-    if props.resolvesChildPercentages {
++    if #available(iOS 16, *), props.resolvesChildPercentages {
+       ParentAwareHStackLayout(
+         alignment: props.alignment ?? .center,
+         spacing: props.spacing.map { CGFloat($0) },
+@@ -67,6 +67,7 @@
+       Children()
+     }
+     // Overrides a Host, so a percentage inside a SwiftUI stack keeps the child's own size.
+-    .environment(\.universalPercentageParent, false)
++    .environment(\.universalPercentageParent, props.resolvesChildPercentages)
++    .relayPercentageParent()
+   }
+ }
+--- a/ios/HostView.swift
++++ b/ios/HostView.swift
+@@ -114,6 +114,7 @@
+       ZStack(alignment: alignment) {
+         Children()
+       }
++      .relayPercentageParent()
+       .environment(\.expoHostingView, props.hostingViewReference)
+       .environment(\.universalPercentageParent, true)
+       .fixedSize(horizontal: props.matchContentsHorizontal, vertical: props.matchContentsVertical)
+@@ -244,7 +245,7 @@
+         dispatchOnLayoutContent($0)
+       })
+     } else {
+-      content.overlay {
++      content.overlay(
+         GeometryReader { geometry in
+           Color.clear
+             .hidden()
+@@ -253,7 +254,7 @@
+             }
+             .onChange(of: geometry.size) { dispatchOnLayoutContent($0) }
+         }
+-      }
++      )
+     }
+   }
+ }
+@@ -303,7 +304,7 @@
+
+   func body(content: Content) -> some View {
+     if let seedColor {
+-      content.tint(seedColor)
++      content.relayTint(seedColor)
+     } else {
+       content
+     }
+--- a/ios/LazyHStackView.swift
++++ b/ios/LazyHStackView.swift
+@@ -22,7 +22,7 @@
+       spacing: props.spacing.map { CGFloat($0) }) {
+         Children()
+     }
+-    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }, action: { crossAxisSize = $0 })
++    .relayGeometry(for: CGFloat.self, of: { $0.size.height }, action: { crossAxisSize = $0 })
+     .environment(\.containerCrossAxisSize, crossAxisSize)
+   }
+ }
+--- a/ios/LazyVStackView.swift
++++ b/ios/LazyVStackView.swift
+@@ -22,7 +22,7 @@
+       spacing: props.spacing.map { CGFloat($0) }) {
+         Children()
+     }
+-    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { crossAxisSize = $0 })
++    .relayGeometry(for: CGFloat.self, of: { $0.size.width }, action: { crossAxisSize = $0 })
+     .environment(\.containerCrossAxisSize, crossAxisSize)
+   }
+ }
+--- a/ios/ListView.swift
++++ b/ios/ListView.swift
+@@ -15,7 +15,7 @@
+
+   var body: some View {
+     list
+-      .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { crossAxisSize = $0 })
++      .relayGeometry(for: CGFloat.self, of: { $0.size.width }, action: { crossAxisSize = $0 })
+       .environment(\.containerCrossAxisSize, crossAxisSize)
+   }
+
+--- a/ios/MaskView.swift
++++ b/ios/MaskView.swift
+@@ -16,8 +16,12 @@
+
+   public var body: some View {
+     if let mask = props.children?.slot("content") {
+-      baseContent.mask(alignment: props.alignment?.toAlignment() ?? .center) {
+-        mask
++      if #available(iOS 15, *) {
++        baseContent.mask(alignment: props.alignment?.toAlignment() ?? .center) {
++          mask
++        }
++      } else {
++        baseContent.mask(mask.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: props.alignment?.toAlignment() ?? .center))
+       }
+     } else {
+       baseContent
+--- a/ios/Menu/MenuView.swift
++++ b/ios/Menu/MenuView.swift
+@@ -4,12 +4,14 @@
+ import ExpoModulesCore
+
+ internal struct MenuView: ExpoSwiftUI.View {
++  @Environment(\.legacyMenuOrder) private var relayOrder
+   @ObservedObject var props: MenuProps
+
+   // If label is a component, it is passed as a child, so we need to exclude it in order to display the menu content
+   @ViewBuilder
+   func ChildrenWithoutLabel() -> some View {
+-    ForEach(props.children?.withoutSlot("label") ?? [], id: \.id) { child in
++    let items = props.children?.withoutSlot("label") ?? []
++    ForEach(relayOrder == .priority ? Array(items.reversed()) : items, id: \.id) { child in
+       let view: any View = child.childView
+       AnyView(view)
+     }
+@@ -19,7 +21,7 @@
+     if #available(iOS 14.0, tvOS 17.0, *) {
+       let labelContent = props.children?.slot("label")
+
+-      if props.hasPrimaryAction {
++      if #available(iOS 15, *), props.hasPrimaryAction {
+         // With primaryAction, tap triggers callback and long-press shows menu
+         if let systemImage = props.systemImage, let label = props.label {
+           Menu(LocalizedStringKey(label), systemImage: systemImage) { Children() } primaryAction: { props.onPrimaryAction() }
+@@ -28,6 +30,13 @@
+         } else if let label = props.label {
+           Menu(LocalizedStringKey(label)) { Children() } primaryAction: { props.onPrimaryAction() }
+         }
++      } else if props.hasPrimaryAction {
++        SwiftUI.Button(action: { props.onPrimaryAction() }) {
++          if let labelContent { labelContent }
++          else if let label = props.label, let image = props.systemImage { Label(label, systemImage: image) }
++          else { Text(props.label ?? "") }
++        }
++        .contextMenu { ChildrenWithoutLabel() }
+       } else {
+         // Without primaryAction, tap shows menu
+         if let systemImage = props.systemImage, let label = props.label {
+--- a/ios/Modifiers/BackgroundModifier.swift
++++ b/ios/Modifiers/BackgroundModifier.swift
+@@ -13,7 +13,7 @@
+
+   @ViewBuilder
+   func body(content: Content) -> some View {
+-    if let shapeStyle = style?.toAnyShapeStyle() {
++    if #available(iOS 15, *), let shapeStyle = style?.toAnyShapeStyle() {
+       if let shapeType = shape {
+         switch shapeType {
+         case .capsule:
+@@ -32,6 +32,8 @@
+       } else {
+         content.background(shapeStyle, ignoresSafeAreaEdges: ignoresSafeAreaEdges.toEdge())
+       }
++    } else if let style {
++      content.background(legacyBackground(style))
+     } else {
+       content
+     }
+--- a/ios/Modifiers/ButtonBorderShapeModifier.swift
++++ b/ios/Modifiers/ButtonBorderShapeModifier.swift
+@@ -16,31 +16,35 @@
+
+   @ViewBuilder
+   func body(content: Content) -> some View {
+-    switch shape {
+-    case .automatic:
+-      content.buttonBorderShape(.automatic)
+-    case .capsule:
+-      if #available(iOS 15.0, macOS 14.0, tvOS 17.0, *) {
+-        content.buttonBorderShape(.capsule)
+-      } else {
++    if #available(iOS 15, *) {
++      switch shape {
++      case .automatic:
+         content.buttonBorderShape(.automatic)
++      case .capsule:
++        if #available(iOS 15.0, macOS 14.0, tvOS 17.0, *) {
++          content.buttonBorderShape(.capsule)
++        } else {
++          content.buttonBorderShape(.automatic)
++        }
++      case .roundedRectangle:
++        if #available(iOS 15.0, macOS 14.0, tvOS 17.0, *) {
++          if let cornerRadius {
++            content.buttonBorderShape(.roundedRectangle(radius: cornerRadius))
++          } else {
++            content.buttonBorderShape(.roundedRectangle)
++          }
++        } else {
++          content.buttonBorderShape(.automatic)
++        }
++      case .circle:
++        if #available(iOS 17.0, macOS 14.0, tvOS 16.4, *) {
++          content.buttonBorderShape(.circle)
++        } else {
++          content.buttonBorderShape(.automatic)
++        }
+       }
+-    case .roundedRectangle:
+-      if #available(iOS 15.0, macOS 14.0, tvOS 17.0, *) {
+-        if let cornerRadius {
+-          content.buttonBorderShape(.roundedRectangle(radius: cornerRadius))
+-        } else {
+-          content.buttonBorderShape(.roundedRectangle)
+-        }
+-      } else {
+-        content.buttonBorderShape(.automatic)
+-      }
+-    case .circle:
+-      if #available(iOS 17.0, macOS 14.0, tvOS 16.4, *) {
+-        content.buttonBorderShape(.circle)
+-      } else {
+-        content.buttonBorderShape(.automatic)
+-      }
++    } else {
++      content.environment(\.relayButtonRadius, shape == .capsule || shape == .circle ? 1000 : cornerRadius ?? 8)
+     }
+   }
+ }
+--- a/ios/Modifiers/ContainerBackgroundModifier.swift
++++ b/ios/Modifiers/ContainerBackgroundModifier.swift
+@@ -29,7 +29,7 @@
+ #if os(tvOS) || os(macOS)
+     content
+ #else
+-    if let shapeStyle = style?.toAnyShapeStyle(), let container {
++    if #available(iOS 15, *), let shapeStyle = style?.toAnyShapeStyle(), let container {
+       if container == .widget, let widgetKit = ViewModifierRegistry.widgetKit {
+         widgetKit.containerBackground(AnyView(content), style: shapeStyle)
+       } else if #available(iOS 18.0, *), let placement = container.toContainerBackgroundPlacement {
+@@ -40,6 +40,8 @@
+       } else {
+         content
+       }
++    } else if let style {
++      content.background(style.legacyFill.ignoresSafeArea())
+     } else {
+       content
+     }
+--- a/ios/Modifiers/ContainerShapeModifier.swift
++++ b/ios/Modifiers/ContainerShapeModifier.swift
+@@ -13,17 +13,17 @@
+   func body(content: Content) -> some View {
+     switch shape {
+     case .capsule:
+-      content.containerShape(makeCapsule(style: roundedCornerStyle))
++      content.relayContainer(makeCapsule(style: roundedCornerStyle))
+     case .circle:
+-      content.containerShape(Circle())
++      content.relayContainer(Circle())
+     case .containerRelativeShape:
+-      content.containerShape(ContainerRelativeShape())
++      content.relayContainer(ContainerRelativeShape())
+     case .ellipse:
+-      content.containerShape(Ellipse())
++      content.relayContainer(Ellipse())
+     case .rectangle:
+-      content.containerShape(Rectangle())
++      content.relayContainer(Rectangle())
+     case .roundedRectangle:
+-      content.containerShape(makeRoundedRectangle(cornerRadius: cornerRadius, cornerSize: cornerSize, style: roundedCornerStyle))
++      content.relayContainer(makeRoundedRectangle(cornerRadius: cornerRadius, cornerSize: cornerSize, style: roundedCornerStyle))
+     }
+   }
+ }
+--- a/ios/Modifiers/ContentShapeModifier.swift
++++ b/ios/Modifiers/ContentShapeModifier.swift
+@@ -10,6 +10,7 @@
+   case hoverEffect
+   case accessibility
+
++  @available(iOS 15, *)
+   func toContentShapeKinds() -> ContentShapeKinds {
+     switch self {
+     case .interaction:
+@@ -70,7 +71,7 @@
+
+   @ViewBuilder
+   private func applyContentShape(_ content: Content, _ shape: some Shape) -> some View {
+-    if let kind, !kind.isEmpty {
++    if #available(iOS 15, *), let kind, !kind.isEmpty {
+       content.contentShape(ContentShapeKinds(kind.map { $0.toContentShapeKinds() }), shape)
+     } else {
+       content.contentShape(shape)
+--- a/ios/Modifiers/ControlSizeModifier.swift
++++ b/ios/Modifiers/ControlSizeModifier.swift
+@@ -10,6 +10,7 @@
+   case large
+   case extraLarge
+
++  @available(iOS 15, *)
+   func toNativeControlSize() -> SwiftUI.ControlSize {
+     switch self {
+     case .mini:
+@@ -34,6 +35,16 @@
+   @Field var size: ControlSizeType = .regular
+
+   func body(content: Content) -> some View {
+-    content.controlSize(size.toNativeControlSize())
++    if #available(iOS 15, *) {
++      content.controlSize(size.toNativeControlSize())
++    } else {
++      switch size {
++      case .mini: content.font(.caption2)
++      case .small: content.font(.footnote)
++      case .regular: content.font(.body)
++      case .large: content.font(.title3)
++      case .extraLarge: content.font(.title2)
++      }
++    }
+   }
+ }
+--- a/ios/Modifiers/DynamicTypeSizeModifier.swift
++++ b/ios/Modifiers/DynamicTypeSizeModifier.swift
+@@ -17,6 +17,7 @@
+   case accessibility4
+   case accessibility5
+
++  @available(iOS 15, *)
+   func toSwiftUI() -> SwiftUI.DynamicTypeSize {
+     switch self {
+     case .xSmall: .xSmall
+@@ -41,16 +42,20 @@
+   @Field var max: DynamicTypeSizeType?
+
+   func body(content: Content) -> some View {
+-    if let size {
+-      content.dynamicTypeSize(size.toSwiftUI())
+-    } else if let min, let max {
+-      content.dynamicTypeSize(min.toSwiftUI()...max.toSwiftUI())
+-    } else if let max {
+-      content.dynamicTypeSize(...max.toSwiftUI())
+-    } else if let min {
+-      content.dynamicTypeSize(min.toSwiftUI()...)
++    if #available(iOS 15, *) {
++      if let size {
++        content.dynamicTypeSize(size.toSwiftUI())
++      } else if let min, let max {
++        content.dynamicTypeSize(min.toSwiftUI()...max.toSwiftUI())
++      } else if let max {
++        content.dynamicTypeSize(...max.toSwiftUI())
++      } else if let min {
++        content.dynamicTypeSize(min.toSwiftUI()...)
++      } else {
++        content
++      }
+     } else {
+-      content
++      content.transformEnvironment(\.sizeCategory) { $0 = clamped($0) }
+     }
+   }
+ }
+--- a/ios/Modifiers/ForegroundStyleModifier.swift
++++ b/ios/Modifiers/ForegroundStyleModifier.swift
+@@ -7,8 +7,13 @@
+   @Field var style: ShapeStyleValue?
+
+   func body(content: Content) -> some View {
+-    if let shapeStyle = style?.toAnyShapeStyle() {
++    if #available(iOS 15, *), let shapeStyle = style?.toAnyShapeStyle() {
+       content.foregroundStyle(shapeStyle)
++    } else if let style {
++      switch style.type {
++      case .color, .hierarchical: content.foregroundColor(style.legacyColor)
++      default: content.foregroundColor(.clear).overlay(style.legacyFill.mask(content).allowsHitTesting(false))
++      }
+     } else {
+       content
+     }
+--- a/ios/Modifiers/KeyboardTypeModifier.swift
++++ b/ios/Modifiers/KeyboardTypeModifier.swift
+@@ -57,7 +57,7 @@
+     content
+ #else
+     if let keyboardType {
+-      content.keyboardType(getKeyboardType(keyboardType))
++      content.keyboardType(getKeyboardType(keyboardType)).environment(\.relayKeyboard, getKeyboardType(keyboardType))
+     } else {
+       content
+     }
+--- a/ios/Modifiers/LabelStyleModifier.swift
++++ b/ios/Modifiers/LabelStyleModifier.swift
+@@ -17,7 +17,11 @@
+     case .iconOnly:
+       content.labelStyle(.iconOnly)
+     case .titleAndIcon:
+-      content.labelStyle(.titleAndIcon)
++      if #available(iOS 14.5, *) {
++        content.labelStyle(.titleAndIcon)
++      } else {
++        content.labelStyle(.automatic)
++      }
+     case .titleOnly:
+       content.labelStyle(.titleOnly)
+     }
+--- a/ios/Modifiers/MenuOrderModifier.swift
++++ b/ios/Modifiers/MenuOrderModifier.swift
+@@ -8,6 +8,7 @@
+   case fixed
+   case priority
+
++  @available(iOS 16, *)
+   func toNativeMenuOrder() -> SwiftUI.MenuOrder {
+     switch self {
+     case .automatic:
+@@ -29,6 +30,10 @@
+   @Field var order: MenuOrderType = .automatic
+
+   func body(content: Content) -> some View {
+-    content.menuOrder(order.toNativeMenuOrder())
++    if #available(iOS 16, *) {
++      content.menuOrder(order.toNativeMenuOrder())
++    } else {
++      content.environment(\.legacyMenuOrder, order)
++    }
+   }
+ }
+--- a/ios/Modifiers/NavigationModifiers.swift
++++ b/ios/Modifiers/NavigationModifiers.swift
+@@ -14,13 +14,17 @@
+
+   @ViewBuilder
+   func body(content: Content) -> some View {
+-    switch style {
+-    case .automatic:
+-      content.navigationSplitViewStyle(.automatic)
+-    case .balanced:
+-      content.navigationSplitViewStyle(.balanced)
+-    case .prominentDetail:
+-      content.navigationSplitViewStyle(.prominentDetail)
++    if #available(iOS 16, *) {
++      switch style {
++      case .automatic:
++        content.navigationSplitViewStyle(.automatic)
++      case .balanced:
++        content.navigationSplitViewStyle(.balanced)
++      case .prominentDetail:
++        content.navigationSplitViewStyle(.prominentDetail)
++      }
++    } else {
++      content.environment(\.relaySplitStyle, style)
+     }
+   }
+ }
+@@ -33,12 +37,17 @@
+
+   @ViewBuilder
+   func body(content: Content) -> some View {
+-    if let width {
+-      content.navigationSplitViewColumnWidth(width)
+-    } else if let ideal {
+-      content.navigationSplitViewColumnWidth(min: min, ideal: ideal, max: max)
++    if #available(iOS 16, *) {
++      if let width {
++        content.navigationSplitViewColumnWidth(width)
++      } else if let ideal {
++        content.navigationSplitViewColumnWidth(min: min, ideal: ideal, max: max)
++      } else {
++        content
++      }
+     } else {
+-      content
++      if let width { content.frame(width: width) }
++      else { content.frame(minWidth: min, idealWidth: ideal, maxWidth: max) }
+     }
+   }
+ }
+--- a/ios/Modifiers/OnGeometryChangeModifier.swift
++++ b/ios/Modifiers/OnGeometryChangeModifier.swift
+@@ -23,7 +23,7 @@
+   }
+
+   func body(content: Content) -> some View {
+-    content.onGeometryChange(for: CGRect.self, of: { proxy in proxy.frame(in: .global) }, action: {
++    content.relayGeometry(for: CGRect.self, of: { proxy in proxy.frame(in: .global) }, action: {
+       dispatch($0)
+     })
+   }
+--- a/ios/Modifiers/OnSubmitModifier.swift
++++ b/ios/Modifiers/OnSubmitModifier.swift
+@@ -14,8 +14,12 @@
+   }
+
+   func body(content: Content) -> some View {
+-    content.onSubmit {
+-      eventDispatcher?(["onSubmit": [:]])
++    if #available(iOS 15, *) {
++      content.onSubmit {
++        eventDispatcher?(["onSubmit": [:]])
++      }
++    } else {
++      content.environment(\.relaySubmit, { eventDispatcher?(["onSubmit": [:]]) })
+     }
+   }
+ }
+--- a/ios/Modifiers/PresentationModifiers.swift
++++ b/ios/Modifiers/PresentationModifiers.swift
+@@ -166,7 +166,11 @@
+   @Field var cornerRadius: Double?
+
+   func body(content: Content) -> some View {
+-    content.presentationCornerRadius(cornerRadius.map { CGFloat($0) })
++    if #available(iOS 16.4, *) {
++      content.presentationCornerRadius(cornerRadius.map { CGFloat($0) })
++    } else {
++      if let cornerRadius { content.cornerRadius(CGFloat(cornerRadius)) } else { content }
++    }
+   }
+ }
+
+@@ -211,7 +215,11 @@
+   @Field var isDisabled: Bool = true
+
+   func body(content: Content) -> some View {
+-    content.interactiveDismissDisabled(isDisabled)
++    if #available(iOS 15, *) {
++      content.interactiveDismissDisabled(isDisabled)
++    } else {
++      content.background(RelayDismissPolicy(disabled: isDisabled))
++    }
+   }
+ }
+
+@@ -221,8 +229,10 @@
+   @Field var style: ShapeStyleValue?
+
+   func body(content: Content) -> some View {
+-    if let shapeStyle = style?.toAnyShapeStyle() {
++    if #available(iOS 16.4, *), let shapeStyle = style?.toAnyShapeStyle() {
+       content.presentationBackground(shapeStyle)
++    } else if let style {
++      content.background(style.legacyFill.ignoresSafeArea())
+     } else {
+       content
+     }
+--- a/ios/Modifiers/RefreshableModifier.swift
++++ b/ios/Modifiers/RefreshableModifier.swift
+@@ -42,7 +42,7 @@
+
+   func body(content: Content) -> some View {
+     content
+-      .refreshable {
++      .relayRefresh {
+         await withCheckedContinuation { continuation in
+           let refreshId = UUID().uuidString
+           RefreshableManager.shared.storeContinuation(continuation, for: refreshId)
+--- a/ios/Modifiers/ScrollIndicatorsModifier.swift
++++ b/ios/Modifiers/ScrollIndicatorsModifier.swift
+@@ -8,6 +8,10 @@
+   @Field var axes: AxisOptions = .both
+
+   func body(content: Content) -> some View {
+-    content.scrollIndicators(visibility.toVisibility(), axes: axes.toAxis())
++    if #available(iOS 16, *) {
++      content.scrollIndicators(visibility.toVisibility(), axes: axes.toAxis())
++    } else {
++      content.environment(\.relayIndicators, RelayIndicators(axes: axes.toAxis(), visible: visibility != .hidden && visibility != .never))
++    }
+   }
+ }
+--- a/ios/Modifiers/SearchableModifier.swift
++++ b/ios/Modifiers/SearchableModifier.swift
+@@ -9,6 +9,7 @@
+   case sidebar
+   case navigationBarDrawer
+
++  @available(iOS 15, *)
+   var toSearchFieldPlacement: SearchFieldPlacement {
+     switch self {
+     case .automatic:
+@@ -85,10 +86,24 @@
+         eventDispatcher?(["searchable": ["text": newValue]])
+       }
+     )
+-    if let prompt {
+-      content().searchable(text: query, placement: placement.toSearchFieldPlacement, prompt: prompt)
++    if #available(iOS 15, *) {
++      if let prompt {
++        content().searchable(text: query, placement: placement.toSearchFieldPlacement, prompt: prompt)
++      } else {
++        content().searchable(text: query, placement: placement.toSearchFieldPlacement)
++      }
+     } else {
+-      content().searchable(text: query, placement: placement.toSearchFieldPlacement)
++      VStack(spacing: 0) {
++        HStack {
++          Image(systemName: "magnifyingglass").foregroundColor(.secondary)
++          TextField(prompt ?? "", text: query).autocapitalization(.none).disableAutocorrection(true)
++          if !query.wrappedValue.isEmpty {
++            SwiftUI.Button(action: { query.wrappedValue = "" }) { Image(systemName: "xmark.circle.fill") }
++          }
++        }
++        .padding(8).background(Color(UIColor.secondarySystemBackground)).cornerRadius(10).padding(8)
++        content()
++      }
+     }
+   }
+ }
+--- a/ios/Modifiers/SubmitLabelModifier.swift
++++ b/ios/Modifiers/SubmitLabelModifier.swift
+@@ -14,6 +14,7 @@
+   case search = "search"
+   case send = "send"
+
++  @available(iOS 15, *)
+   var toSubmitLabel: SubmitLabel {
+     switch self {
+     case .return: return .`return`
+@@ -35,7 +36,11 @@
+   @ViewBuilder
+   func body(content: Content) -> some View {
+     if let submitLabel {
+-      content.submitLabel(submitLabel.toSubmitLabel)
++      if #available(iOS 15, *) {
++        content.submitLabel(submitLabel.toSubmitLabel)
++      } else {
++        content.environment(\.relayReturnKey, submitLabel.legacyReturnKey)
++      }
+     } else {
+       content
+     }
+--- a/ios/Modifiers/SwipeActionsModifier.swift
++++ b/ios/Modifiers/SwipeActionsModifier.swift
+@@ -7,6 +7,7 @@
+   case leading
+   case trailing
+
++  @available(iOS 15, *)
+   func toNativeEdge() -> HorizontalEdge {
+     switch self {
+     case .leading:
+@@ -50,26 +51,31 @@
+     let leading = actionSlot(for: .leading)
+     let trailing = actionSlot(for: .trailing)
+
+-    if let leading, let trailing {
+-      content
+-        .swipeActions(edge: .leading, allowsFullSwipe: leading.allowsFullSwipe) {
+-          leading.view
+-        }
+-        .swipeActions(edge: .trailing, allowsFullSwipe: trailing.allowsFullSwipe) {
+-          trailing.view
+-        }
+-    } else if let leading {
+-      content
+-        .swipeActions(edge: .leading, allowsFullSwipe: leading.allowsFullSwipe) {
+-          leading.view
+-        }
+-    } else if let trailing {
+-      content
+-        .swipeActions(edge: .trailing, allowsFullSwipe: trailing.allowsFullSwipe) {
+-          trailing.view
+-        }
++    if #available(iOS 15, *) {
++      if let leading, let trailing {
++        content
++          .swipeActions(edge: .leading, allowsFullSwipe: leading.allowsFullSwipe) {
++            leading.view
++          }
++          .swipeActions(edge: .trailing, allowsFullSwipe: trailing.allowsFullSwipe) {
++            trailing.view
++          }
++      } else if let leading {
++        content
++          .swipeActions(edge: .leading, allowsFullSwipe: leading.allowsFullSwipe) {
++            leading.view
++          }
++      } else if let trailing {
++        content
++          .swipeActions(edge: .trailing, allowsFullSwipe: trailing.allowsFullSwipe) {
++            trailing.view
++          }
++      } else {
++        content
++      }
+     } else {
+-      content
++      RelaySwipe(row: content, leading: leading?.view, trailing: trailing?.view,
++                 leadingFull: leading?.allowsFullSwipe ?? false, trailingFull: trailing?.allowsFullSwipe ?? false)
+     }
+   }
+ #endif
+--- a/ios/Modifiers/TextContentTypeModifier.swift
++++ b/ios/Modifiers/TextContentTypeModifier.swift
+@@ -67,7 +67,7 @@
+   case flightNumber
+   case shipmentTrackingNumber
+
+-  var toUITextContentType: UITextContentType {
++  var toUITextContentType: UITextContentType? {
+     switch self {
+     case .url: return .URL
+     case .namePrefix: return .namePrefix
+@@ -177,9 +177,15 @@
+         return .birthdateYear
+       }
+       return .name
+-    case .dateTime: return .dateTime
+-    case .flightNumber: return .flightNumber
+-    case .shipmentTrackingNumber: return .shipmentTrackingNumber
++    case .dateTime:
++      if #available(iOS 15, *) { return .dateTime }
++      return nil
++    case .flightNumber:
++      if #available(iOS 15, *) { return .flightNumber }
++      return nil
++    case .shipmentTrackingNumber:
++      if #available(iOS 15, *) { return .shipmentTrackingNumber }
++      return nil
+     }
+   }
+ }
+@@ -189,7 +195,7 @@
+
+   func body(content: Content) -> some View {
+     if let textContentType {
+-      content.textContentType(textContentType.toUITextContentType)
++      content.textContentType(textContentType.toUITextContentType).environment(\.relayContentType, textContentType.toUITextContentType)
+     } else {
+       content
+     }
+--- a/ios/Modifiers/TextInputAutocapitalizationModifier.swift
++++ b/ios/Modifiers/TextInputAutocapitalizationModifier.swift
+@@ -19,15 +19,24 @@
+     // is unavailable on macOS, so the modifier is a no-op there.
+     content
+ #else
+-    switch autocapitalization {
+-    case .never:
+-      content.textInputAutocapitalization(.never)
+-    case .words:
+-      content.textInputAutocapitalization(.words)
+-    case .sentences:
+-      content.textInputAutocapitalization(.sentences)
+-    case .characters:
+-      content.textInputAutocapitalization(.characters)
++    if #available(iOS 15, *) {
++      switch autocapitalization {
++      case .never:
++        content.textInputAutocapitalization(.never)
++      case .words:
++        content.textInputAutocapitalization(.words)
++      case .sentences:
++        content.textInputAutocapitalization(.sentences)
++      case .characters:
++        content.textInputAutocapitalization(.characters)
++      }
++    } else {
++      switch autocapitalization {
++      case .never: content.autocapitalization(.none).environment(\.relayCapitalization, .none)
++      case .words: content.autocapitalization(.words).environment(\.relayCapitalization, .words)
++      case .sentences: content.autocapitalization(.sentences).environment(\.relayCapitalization, .sentences)
++      case .characters: content.autocapitalization(.allCharacters).environment(\.relayCapitalization, .allCharacters)
++      }
+     }
+ #endif
+   }
+--- a/ios/Modifiers/ToggleStyleModifier.swift
++++ b/ios/Modifiers/ToggleStyleModifier.swift
+@@ -25,7 +25,11 @@
+       #if os(tvOS)
+       content.toggleStyle(.automatic)
+       #else
+-      content.toggleStyle(.button)
++      if #available(iOS 15, *) {
++        content.toggleStyle(.button)
++      } else {
++        content.toggleStyle(LegacyToggleButton())
++      }
+       #endif
+     default:
+       content.toggleStyle(.automatic)
+--- a/ios/Modifiers/ViewModifierRegistry.swift
++++ b/ios/Modifiers/ViewModifierRegistry.swift
+@@ -226,7 +226,11 @@
+
+ internal struct MonospacedDigitModifier: ViewModifier, Record {
+   func body(content: Content) -> some View {
+-    content.monospacedDigit()
++    if #available(iOS 15, *) {
++      content.monospacedDigit()
++    } else {
++      content.font(.system(.body, design: .monospaced))
++    }
+   }
+ }
+
+@@ -234,8 +238,10 @@
+   @Field var tint: ShapeStyleValue?
+
+   func body(content: Content) -> some View {
+-    if let shapeStyle = tint?.toAnyShapeStyle() {
++    if #available(iOS 16, *), let shapeStyle = tint?.toAnyShapeStyle() {
+       content.tint(shapeStyle)
++    } else if let tint {
++      content.accentColor(tint.legacyColor)
+     } else {
+       content
+     }
+@@ -286,7 +292,8 @@
+     for reason in reasons {
+       switch reason {
+       case .placeholder: set.insert(.placeholder)
+-      case .privacy: set.insert(.privacy)
++      case .privacy:
++        if #available(iOS 15, *) { set.insert(.privacy) } else { set.insert(.placeholder) }
+       case .invalidated:
+         if #available(iOS 17.0, tvOS 17.0, macOS 14.0, *) {
+           set.insert(.invalidated)
+@@ -307,7 +314,11 @@
+   @Field var sensitive: Bool = true
+
+   func body(content: Content) -> some View {
+-    content.privacySensitive(sensitive)
++    if #available(iOS 15, *) {
++      content.privacySensitive(sensitive)
++    } else {
++      content.modifier(RelayPrivacy(sensitive: sensitive))
++    }
+   }
+ }
+
+@@ -389,8 +400,10 @@
+   @Field var width: CGFloat = 1.0
+
+   func body(content: Content) -> some View {
+-    if let resolvedStyle = shapeStyle?.toAnyShapeStyle() {
++    if #available(iOS 15, *), let resolvedStyle = shapeStyle?.toAnyShapeStyle() {
+       content.border(resolvedStyle, width: width)
++    } else if let shapeStyle {
++      content.overlay(shapeStyle.legacyFill.mask(Rectangle().strokeBorder(lineWidth: width)).allowsHitTesting(false))
+     } else {
+       content
+     }
+@@ -457,8 +470,10 @@
+
+   @ViewBuilder
+   private func applyStrokeBorder<S: InsettableShape>(_ shape: S, _ strokeStyle: StrokeStyle) -> some View {
+-    if let resolvedStyle = shapeStyle?.toAnyShapeStyle() {
++    if #available(iOS 15, *), let resolvedStyle = shapeStyle?.toAnyShapeStyle() {
+       shape.strokeBorder(resolvedStyle, style: strokeStyle, antialiased: antialiased)
++    } else if let shapeStyle {
++      shapeStyle.legacyFill.mask(shape.strokeBorder(style: strokeStyle, antialiased: antialiased))
+     } else {
+       shape.strokeBorder(style: strokeStyle, antialiased: antialiased)
+     }
+@@ -1002,6 +1017,7 @@
+   case top
+   case bottom
+
++  @available(iOS 15, *)
+   func toVerticalEdges() -> VerticalEdge.Set {
+     switch self {
+     case .all:
+@@ -1022,10 +1038,14 @@
+ #if os(tvOS)
+     content
+ #else
+-    if let edges {
+-      content.listRowSeparator(visibility.toVisibility(), edges: edges.toVerticalEdges())
+-    } else {
+-      content.listRowSeparator(visibility.toVisibility())
++    if #available(iOS 15, *) {
++      if let edges {
++        content.listRowSeparator(visibility.toVisibility(), edges: edges.toVerticalEdges())
++      } else {
++        content.listRowSeparator(visibility.toVisibility())
++      }
++    } else {
++      content.modifier(RelaySeparators(edges: edges ?? .all, color: nil, visible: visibility != .hidden))
+     }
+ #endif
+   }
+@@ -1039,10 +1059,14 @@
+ #if os(tvOS)
+     content
+ #else
+-    if let edges {
+-      content.listRowSeparatorTint(color, edges: edges.toVerticalEdges())
+-    } else {
+-      content.listRowSeparatorTint(color)
++    if #available(iOS 15, *) {
++      if let edges {
++        content.listRowSeparatorTint(color, edges: edges.toVerticalEdges())
++      } else {
++        content.listRowSeparatorTint(color)
++      }
++    } else {
++      content.modifier(RelaySeparators(edges: edges ?? .all, color: color, visible: true))
+     }
+ #endif
+   }
+@@ -1083,13 +1107,15 @@
+ #if os(tvOS)
+       return nil
+ #else
+-      return .listRowSeparatorLeading
++      if #available(iOS 16, *) { return .listRowSeparatorLeading }
++      return .leading
+ #endif
+     case .listRowSeparatorTrailing:
+ #if os(tvOS)
+       return nil
+ #else
+-      return .listRowSeparatorTrailing
++      if #available(iOS 16, *) { return .listRowSeparatorTrailing }
++      return .trailing
+ #endif
+     }
+   }
+@@ -1188,6 +1214,7 @@
+ }
+
+ internal extension TextLinePattern {
++  @available(iOS 15, *)
+   func toSwiftUI() -> Text.LineStyle.Pattern {
+     switch self {
+     case .solid: return .solid
+@@ -1277,11 +1304,15 @@
+ #if os(tvOS)
+     content
+ #else
+-    switch value {
+-    case true:
+-      content.textSelection(.enabled)
+-    case false:
+-      content.textSelection(.disabled)
++    if #available(iOS 15, *) {
++      switch value {
++      case true:
++        content.textSelection(.enabled)
++      case false:
++        content.textSelection(.disabled)
++      }
++    } else {
++      content.environment(\.relaySelectable, value)
+     }
+ #endif
+   }
+@@ -1325,11 +1356,15 @@
+
+   func body(content: Content) -> some View {
+     if let prominence = prominence {
+-      switch prominence {
+-      case .standard:
+-        content.headerProminence(.standard)
+-      case .increased:
+-        content.headerProminence(.increased)
++      if #available(iOS 15, *) {
++        switch prominence {
++        case .standard:
++          content.headerProminence(.standard)
++        case .increased:
++          content.headerProminence(.increased)
++        }
++      } else {
++        content.font(prominence == .increased ? .headline : .subheadline)
+       }
+     } else {
+       content
+@@ -1394,7 +1429,11 @@
+     content
+ #else
+     if let value {
+-      content.badge(value)
++      if #available(iOS 15, *) {
++        content.badge(value)
++      } else {
++        HStack { content; Spacer(); Text(value).font(.caption).padding(.horizontal, 6).background(Capsule().fill(Color.secondary.opacity(0.2))) }
++      }
+     } else {
+       content
+     }
+@@ -1631,7 +1670,8 @@
+     case "italic":
+       return text.italic()
+     case "monospacedDigit":
+-      return text.monospacedDigit()
++      if #available(iOS 15, *) { return text.monospacedDigit() }
++    return text.font(.system(.body, design: .monospaced))
+     case "font":
+       guard let modifier = try? FontModifier(from: params, appContext: appContext) else { return text }
+       return text.font(modifier.resolveFont())
+@@ -1649,10 +1689,12 @@
+       return text
+     case "underline":
+       guard let modifier = try? TextUnderLine(from: params, appContext: appContext) else { return text }
+-      return text.underline(modifier.isActive, pattern: modifier.pattern.toSwiftUI(), color: modifier.color)
++      if #available(iOS 16, *) { return text.underline(modifier.isActive, pattern: modifier.pattern.toSwiftUI(), color: modifier.color) }
++    return text.underline(modifier.isActive, color: modifier.color)
+     case "strikethrough":
+       guard let modifier = try? TextStrikeThrough(from: params, appContext: appContext) else { return text }
+-      return text.strikethrough(modifier.isActive, pattern: modifier.pattern.toSwiftUI(), color: modifier.color)
++      if #available(iOS 16, *) { return text.strikethrough(modifier.isActive, pattern: modifier.pattern.toSwiftUI(), color: modifier.color) }
++    return text.strikethrough(modifier.isActive, color: modifier.color)
+     default:
+       #if DEBUG
+       return Text(" ['\(type)' not supported for nested Text]").foregroundColor(.red)
+@@ -1762,9 +1804,9 @@
+   func body(content: Content) -> some View {
+     switch style {
+     case .bordered:
+-      content.buttonStyle(.bordered)
++      content.relayBordered(prominent: false)
+     case .borderedProminent:
+-      content.buttonStyle(.borderedProminent)
++      content.relayBordered(prominent: true)
+     case .borderless:
+       if #available(iOS 13.0, macOS 10.15, tvOS 17.0, *) {
+         content.buttonStyle(.borderless)
+--- a/ios/Modifiers/WidgetKitModifiers.swift
++++ b/ios/Modifiers/WidgetKitModifiers.swift
+@@ -8,6 +8,7 @@
+  * `ViewModifierRegistry.widgetKit`, so ExpoUI does not link WidgetKit.
+  */
+ public protocol WidgetKitModifiers {
++  @available(iOS 15, *)
+   func containerBackground(_ view: AnyView, style: AnyShapeStyle) -> AnyView
+   func widgetAccentedRenderingMode(_ image: Image, params: [String: Any], appContext: AppContext) -> AnyView?
+ }
+--- a/ios/NavigationLinkView.swift
++++ b/ios/NavigationLinkView.swift
+@@ -8,6 +8,7 @@
+ }
+
+ internal struct NavigationLinkView: ExpoSwiftUI.View {
++  @Environment(\.relayPush) private var push
+   @ObservedObject var props: NavigationLinkViewProps
+
+   init(props: NavigationLinkViewProps) {
+@@ -15,8 +16,12 @@
+   }
+
+   var body: some View {
+-    NavigationLink(value: props.value) {
+-      Children()
++    if #available(iOS 16, *) {
++      NavigationLink(value: props.value) {
++        Children()
++      }
++    } else {
++      SwiftUI.Button(action: { push?(props.value) }) { Children() }
+     }
+   }
+ }
+--- a/ios/NavigationSplitViewView.swift
++++ b/ios/NavigationSplitViewView.swift
+@@ -9,6 +9,7 @@
+   case doubleColumn
+   case detailOnly
+
++  @available(iOS 16, *)
+   func toVisibility() -> NavigationSplitViewVisibility {
+     switch self {
+     case .automatic:
+@@ -22,6 +23,7 @@
+     }
+   }
+
++  @available(iOS 16, *)
+   static func from(_ visibility: NavigationSplitViewVisibility) -> NavigationSplitViewVisibilityOptions {
+     switch visibility {
+     case .all:
+@@ -86,6 +88,7 @@
+     self.props = props
+   }
+
++  @available(iOS 16, *)
+   private var columnVisibilityBinding: Binding<NavigationSplitViewVisibility> {
+     let props = props
+     let uncontrolled = $uncontrolledVisibility
+@@ -147,7 +150,7 @@
+           detailColumn
+         }
+       }
+-    } else {
++    } else if #available(iOS 16, *) {
+       if let contentColumn {
+         NavigationSplitView(columnVisibility: columnVisibilityBinding) {
+           sidebarColumn
+@@ -163,6 +166,8 @@
+           detailColumn
+         }
+       }
++    } else {
++      RelayColumns(props: props, visibility: $uncontrolledVisibility, compact: $uncontrolledCompactColumn)
+     }
+   }
+
+--- a/ios/NavigationStackView.swift
++++ b/ios/NavigationStackView.swift
+@@ -45,11 +45,20 @@
+   }
+
+   var body: some View {
+-    NavigationStack(path: pathBinding) {
+-      rootContent
+-        .navigationDestination(for: String.self) { value in
+-          NavigationDestinationContent(props: props, value: value)
++    if #available(iOS 16, *) {
++      NavigationStack(path: pathBinding) {
++        rootContent
++          .navigationDestination(for: String.self) { value in
++            NavigationDestinationContent(props: props, value: value)
++          }
++      }
++    } else {
++      NavigationView {
++        LegacyRouteLevel(depth: 0, path: pathBinding, page: AnyView(rootContent)) { value in
++          AnyView(NavigationDestinationContent(props: props, value: value))
+         }
++      }
++      .navigationViewStyle(StackNavigationViewStyle())
+     }
+   }
+
+--- a/ios/OverlayView.swift
++++ b/ios/OverlayView.swift
+@@ -16,9 +16,7 @@
+
+   public var body: some View {
+     baseContent
+-      .overlay(alignment: props.alignment?.toAlignment() ?? .center) {
+-        overlayContent
+-      }
++      .overlay(overlayContent, alignment: props.alignment?.toAlignment() ?? .center)
+   }
+
+   @ViewBuilder
+--- a/ios/RNHostView.swift
++++ b/ios/RNHostView.swift
+@@ -133,7 +133,7 @@
+   func body(content: Content) -> some View {
+     if isEnabled {
+       content
+-        .onGeometryChange(for: CGPoint?.self) { proxy in
++        .relayGeometry(for: CGPoint?.self) { proxy in
+           originInHost(proxy)
+         } action: { origin in
+           if let origin {
+@@ -292,7 +292,7 @@
+         handleSizeChange(size)
+       }
+     } else {
+-      content.overlay {
++      content.overlay(
+         GeometryReader { geometry in
+           Color.clear
+             .hidden()
+@@ -301,7 +301,7 @@
+             }
+             .onChange(of: geometry.size) { handleSizeChange($0) }
+         }
+-      }
++      )
+     }
+   }
+ }
+--- a/ios/ScrollViewComponent.swift
++++ b/ios/ScrollViewComponent.swift
+@@ -9,6 +9,7 @@
+ }
+
+ public struct ScrollViewComponent: ExpoSwiftUI.View {
++  @Environment(\.relayIndicators) private var indicators
+   @ObservedObject public var props: ScrollViewComponentProps
+   // A fraction on this view is a real size only when the parent opted in.
+   @Environment(\.resolvesOwnPercentage) private var resolvesOwnPercentage
+@@ -18,12 +19,13 @@
+   }
+
+   public var body: some View {
+-    ScrollView(props.axes.toAxis(), showsIndicators: props.showsIndicators) {
++    ScrollView(props.axes.toAxis(), showsIndicators: indicators?.value(for: props.axes.toAxis()) ?? props.showsIndicators) {
+       Children()
+     }
+     // The cross axis resolves a child percentage against the viewport.
+     // The scroll axis stays unbounded, so a percentage on that axis does not.
+     .environment(\.universalPercentageParent, resolvesChildPercentages)
++    .relayPercentageParent(scrollAxes: props.axes.toAxis())
+   }
+
+   /// A vertical scroll view fills the width it is offered.
+--- a/ios/SectionView.swift
++++ b/ios/SectionView.swift
+@@ -46,7 +46,7 @@
+           footerView
+         }
+       } else {
+-        Section(title) {
++        Section(header: Text(title)) {
+           contentChildren
+         }
+       }
+--- a/ios/SecureFieldView.swift
++++ b/ios/SecureFieldView.swift
+@@ -14,7 +14,6 @@
+ struct SecureFieldView: ExpoSwiftUI.View, ExpoSwiftUI.FocusableView {
+   @ObservedObject var props: SecureFieldProps
+   @ObservedObject var textManager: TextFieldManager = TextFieldManager()
+-  @FocusState private var isFocused: Bool
+
+   init(props: SecureFieldProps) {
+     self.props = props
+@@ -46,7 +45,6 @@
+     }
+
+     textManager.isFocused = false
+-    isFocused = false
+   }
+
+   private var promptText: Text? {
+@@ -55,6 +53,54 @@
+       .compactMap { ($0.childView as? TextView)?.buildText() }
+       .first
+   }
++
++  var body: some View {
++    if #available(iOS 15, *) {
++      ModernSecureField(props: props, textManager: textManager, promptText: promptText)
++    } else {
++      LegacySecureField(props: props, textManager: textManager, state: props.text, promptText: promptText)
++    }
++  }
++}
++
++private struct LegacySecureField: View {
++  @ObservedObject var props: SecureFieldProps
++  @ObservedObject var textManager: TextFieldManager
++  @ObservedObject var state: ObservableState
++  let promptText: Text?
++
++  var body: some View {
++    ZStack(alignment: .leading) {
++      if (state.value as? String ?? "").isEmpty, let promptText {
++        promptText.foregroundColor(.secondary).allowsHitTesting(false)
++      }
++      RelayInput(
++        value: state.value as? String ?? "",
++        placeholder: promptText == nil ? props.placeholder : "",
++        secure: true,
++        maximum: props.maxLength,
++        focused: textManager.isFocused,
++        onEdit: { value in
++          state.value = value
++          props.onTextChange(["value": value])
++          props.onTextChangeSync?.invoke(arguments: [value])
++        },
++        onFocus: { focused in
++          if textManager.isFocused != focused { textManager.isFocused = focused }
++          props.onFocusChange(["value": focused])
++        }
++      )
++    }
++    .onAppear { if props.autoFocus { textManager.isFocused = true } }
++  }
++}
++
++@available(iOS 15, *)
++private struct ModernSecureField: View {
++  @ObservedObject var props: SecureFieldProps
++  @ObservedObject var textManager: TextFieldManager
++  let promptText: Text?
++  @FocusState private var isFocused: Bool
+
+   var body: some View {
+     StatefulSecureField(
+@@ -67,6 +113,7 @@
+   }
+ }
+
++@available(iOS 15, *)
+ private struct StatefulSecureField: View {
+   @ObservedObject var state: ObservableState
+   @ObservedObject var props: SecureFieldProps
+--- a/ios/TextFieldView.swift
++++ b/ios/TextFieldView.swift
+@@ -32,7 +32,6 @@
+ struct TextFieldView: ExpoSwiftUI.View, ExpoSwiftUI.FocusableView {
+   @ObservedObject var props: TextFieldProps
+   @ObservedObject var textManager: TextFieldManager = TextFieldManager()
+-  @FocusState private var isFocused: Bool
+
+   init(props: TextFieldProps) {
+     self.props = props
+@@ -64,7 +63,6 @@
+     }
+
+     textManager.isFocused = false
+-    isFocused = false
+   }
+
+   func setSelection(start: Int, end: Int) {
+@@ -80,6 +78,60 @@
+       .compactMap { ($0.childView as? TextView)?.buildText() }
+       .first
+   }
++
++  var body: some View {
++    if #available(iOS 15, *) {
++      ModernTextField(props: props, textManager: textManager, promptText: promptText)
++    } else {
++      LegacyTextField(props: props, textManager: textManager, state: props.text, selectionState: props.selection, promptText: promptText)
++    }
++  }
++}
++
++private struct LegacyTextField: View {
++  @ObservedObject var props: TextFieldProps
++  @ObservedObject var textManager: TextFieldManager
++  @ObservedObject var state: ObservableState
++  @ObservedObject var selectionState: ObservableState
++  let promptText: Text?
++
++  var body: some View {
++    ZStack(alignment: .leading) {
++      if (state.value as? String ?? "").isEmpty, let promptText {
++        promptText.foregroundColor(.secondary).allowsHitTesting(false)
++      }
++      RelayInput(
++        value: state.value as? String ?? "",
++        placeholder: promptText == nil ? props.placeholder : "",
++        secure: false,
++        maximum: props.maxLength,
++        focused: textManager.isFocused,
++        selection: props.selection.value as? [String: Int],
++        onSelection: { range in
++          props.selection.value = range
++          props.onSelectionChange(range)
++        },
++        onEdit: { value in
++          state.value = value
++          props.onTextChange(["value": value])
++          props.onTextChangeSync?.invoke(arguments: [value])
++        },
++        onFocus: { focused in
++          if textManager.isFocused != focused { textManager.isFocused = focused }
++          props.onFocusChange(["value": focused])
++        }
++      )
++    }
++    .onAppear { if props.autoFocus { textManager.isFocused = true } }
++  }
++}
++
++@available(iOS 15, *)
++private struct ModernTextField: View {
++  @ObservedObject var props: TextFieldProps
++  @ObservedObject var textManager: TextFieldManager
++  let promptText: Text?
++  @FocusState private var isFocused: Bool
+
+   var body: some View {
+ #if !os(tvOS)
+@@ -120,6 +172,7 @@
+   return value.intValue
+ }
+
++@available(iOS 15, *)
+ private struct StatefulTextField: View {
+   @ObservedObject var state: ObservableState
+   @ObservedObject var props: TextFieldProps
+--- a/ios/TextView.swift
++++ b/ios/TextView.swift
+@@ -31,6 +31,7 @@
+ }
+
+ public struct TextView: ExpoSwiftUI.View {
++  @Environment(\.relaySelectable) private var relaySelectable
+   @ObservedObject public var props: TextViewProps
+
+   public init(props: TextViewProps) {
+@@ -38,8 +39,24 @@
+   }
+
+   public var body: some View {
+-    buildText(applyModifiers: false)
+-      .applyModifiers(props.modifiers, appContext: props.appContext, globalEventDispatcher: props.globalEventDispatcher)
++    if #available(iOS 15, *) {
++      buildText(applyModifiers: false)
++        .applyModifiers(props.modifiers, appContext: props.appContext, globalEventDispatcher: props.globalEventDispatcher)
++    } else {
++      if relaySelectable || props.modifiers?.contains(where: {
++        $0["$type"] as? String == "textSelection" && ($0["value"] as? Bool ?? true)
++      }) == true {
++        RelaySelectableLabel(text: relayString)
++          .applyModifiers(props.modifiers, appContext: props.appContext, globalEventDispatcher: props.globalEventDispatcher)
++      } else {
++        buildText(applyModifiers: false)
++          .applyModifiers(props.modifiers, appContext: props.appContext, globalEventDispatcher: props.globalEventDispatcher)
++      }
++    }
++  }
++
++  private var relayString: String {
++    props.text + (props.children?.compactMap { ($0.childView as? TextView)?.relayString }.joined() ?? "")
+   }
+
+   internal func buildText(applyModifiers: Bool = true) -> Text {
+--- a/ios/UIBaseView.swift
++++ b/ios/UIBaseView.swift
+@@ -21,7 +21,7 @@
+       .applyModifiers(props.modifiers, appContext: props.appContext, globalEventDispatcher: props.globalEventDispatcher)
+       // A user modifier such as `onGeometryChange` hides the layout value a universal stack reads.
+       // Set it again outside every modifier.
+-      .layoutValue(key: UniversalLayoutDimensionsKey.self, value: universalLayoutDimensions(from: props.modifiers))
++      .relayDimensions(universalLayoutDimensions(from: props.modifiers))
+       .publishZeroContentOrigin(props.shadowNodeProxy)
+   }
+ }
+--- a/ios/UniversalLayout.swift
++++ b/ios/UniversalLayout.swift
+@@ -16,6 +16,7 @@
+   var hasFraction: Bool { widthFraction != nil || heightFraction != nil }
+ }
+
++@available(iOS 16, *)
+ internal struct UniversalLayoutDimensionsKey: LayoutValueKey {
+   static let defaultValue = UniversalLayoutDimensions()
+ }
+@@ -81,10 +82,14 @@
+   let content: Content
+
+   var body: some View {
+-    UniversalPercentageLayout(dimensions: dimensions, resolvesPercentages: resolvesPercentages) {
+-      content
+-    }
+-    .layoutValue(key: UniversalLayoutDimensionsKey.self, value: dimensions)
++    if #available(iOS 16, *) {
++      UniversalPercentageLayout(dimensions: dimensions, resolvesPercentages: resolvesPercentages) {
++        content
++      }
++      .layoutValue(key: UniversalLayoutDimensionsKey.self, value: dimensions)
++    } else {
++      if resolvesPercentages { content.modifier(LegacyPercentageFrame(dimensions: dimensions)) } else { content }
++    }
+   }
+ }
+
+@@ -127,6 +132,7 @@
+   }
+ }
+
++@available(iOS 16, *)
+ internal struct UniversalPercentageLayout: Layout {
+   let dimensions: UniversalLayoutDimensions
+   let resolvesPercentages: Bool
+@@ -161,6 +167,7 @@
+  A higher `layoutPriority` keeps its size first in both cases.
+  The cross axis gets the size this stack was offered, so text can wrap.
+  */
++@available(iOS 16, *)
+ internal struct ParentAwareHStackLayout: Layout {
+   let alignment: VerticalAlignmentOptions
+   let spacing: CGFloat?
+@@ -206,6 +213,7 @@
+ /**
+  Opt-in replacement for `VStack`. Universal `Column` uses it. See `ParentAwareHStackLayout`.
+  */
++@available(iOS 16, *)
+ internal struct ParentAwareVStackLayout: Layout {
+   let alignment: HorizontalAlignmentOptions
+   let spacing: CGFloat?
+@@ -253,6 +261,7 @@
+  SwiftUI asks for several sizes and then places with one of them, so placement reuses that measurement.
+  SwiftUI resets the cache when the subviews change.
+  */
++@available(iOS 16, *)
+ internal struct StackLayoutCache {
+   fileprivate var measurements: [StackMeasurementKey: StackMeasurement] = [:]
+
+@@ -261,6 +270,7 @@
+   }
+ }
+
++@available(iOS 16, *)
+ private struct StackMeasurementKey: Hashable {
+   let width: CGFloat?
+   let height: CGFloat?
+@@ -269,6 +279,7 @@
+   let resolvesOwnPercentage: Bool
+ }
+
++@available(iOS 16, *)
+ private struct StackAlignment {
+   enum Fill {
+     case start
+@@ -293,6 +304,7 @@
+   }
+ }
+
++@available(iOS 16, *)
+ extension VerticalAlignmentOptions {
+   fileprivate var stackAlignment: StackAlignment {
+     let guide = toVerticalAlignment()
+@@ -309,6 +321,7 @@
+   }
+ }
+
++@available(iOS 16, *)
+ extension HorizontalAlignmentOptions {
+   fileprivate var stackAlignment: StackAlignment {
+     let guide = toHorizontalAlignment()
+@@ -325,6 +338,7 @@
+   }
+ }
+
++@available(iOS 16, *)
+ private struct StackMeasurement {
+   let size: CGSize
+   let sizes: [CGSize]
+@@ -335,6 +349,7 @@
+   let contentCross: CGFloat
+ }
+
++@available(iOS 16, *)
+ private struct MeasuredChild {
+   var size: CGSize
+   var proposal: ProposedViewSize
+@@ -352,6 +367,7 @@
+   var minMain: CGFloat
+ }
+
++@available(iOS 16, *)
+ private struct MeasuredChildren {
+   var children: [MeasuredChild]
+   var contentMain: CGFloat
+@@ -359,6 +375,7 @@
+   var definiteCross: CGFloat?
+ }
+
++@available(iOS 16, *)
+ private struct CompressionCandidate {
+   let index: Int
+   let idealMain: CGFloat
+@@ -368,6 +385,7 @@
+   var slack: CGFloat { idealMain - minMain }
+ }
+
++@available(iOS 16, *)
+ private struct StackConfiguration {
+   let axis: Axis
+   let alignment: StackAlignment
+@@ -654,6 +672,7 @@
+   }
+ }
+
++@available(iOS 16, *)
+ private func proposedSize(main: CGFloat?, cross: CGFloat?, axis: Axis) -> ProposedViewSize {
+   switch axis {
+   case .horizontal:
+@@ -663,6 +682,7 @@
+   }
+ }
+
++@available(iOS 16, *)
+ private func stackSize(main: CGFloat, cross: CGFloat, axis: Axis) -> CGSize {
+   switch axis {
+   case .horizontal:
+@@ -672,10 +692,12 @@
+   }
+ }
+
++@available(iOS 16, *)
+ private func mainLength(_ size: CGSize, axis: Axis) -> CGFloat {
+   axis == .horizontal ? size.width : size.height
+ }
+
++@available(iOS 16, *)
+ private func crossLength(_ size: CGSize, axis: Axis) -> CGFloat {
+   axis == .horizontal ? size.height : size.width
+ }
+@@ -683,6 +705,7 @@
+ /// Unset spacing is 0, as on Android and web.
+ /// The system distance sits on top of child percentages and pushes them past the stack.
+ /// An explicit spacing is kept.
++@available(iOS 16, *)
+ private func stackSpacings(subviews: LayoutSubviews, explicit: CGFloat?) -> [CGFloat] {
+   let gap = explicit ?? 0
+   return subviews.indices.map { index in
+@@ -691,6 +714,7 @@
+   }
+ }
+
++@available(iOS 16, *)
+ private extension ProposedViewSize {
+   func resolving(_ dimensions: UniversalLayoutDimensions) -> ProposedViewSize {
+     ProposedViewSize(
+@@ -703,6 +727,7 @@
+ /// An axis with no fraction keeps the proposal, including infinity.
+ /// A fraction of a non-finite proposal is nil, not infinity.
+ /// A larger fraction is clamped to the proposal, so 150% stays inside the parent.
++@available(iOS 16, *)
+ private func resolvedAxis(_ fraction: CGFloat?, proposal: CGFloat?) -> CGFloat? {
+   guard let fraction else {
+     return proposal
+@@ -715,6 +740,7 @@
+
+ /// Bounds replace an axis the parent already made finite.
+ /// An unspecified or infinite axis stays as proposed, so a content size is not a percentage base.
++@available(iOS 16, *)
+ private func placementProposal(bounds: CGRect, proposal: ProposedViewSize) -> ProposedViewSize {
+   ProposedViewSize(
+     width: finite(proposal.width) != nil ? bounds.width : proposal.width,
+--- a/ios/VStackView.swift
++++ b/ios/VStackView.swift
+@@ -38,7 +38,7 @@
+   }
+
+   public var body: some View {
+-    if props.resolvesChildPercentages {
++    if #available(iOS 16, *), props.resolvesChildPercentages {
+       ParentAwareVStackLayout(
+         alignment: props.alignment ?? .center,
+         spacing: props.spacing.map { CGFloat($0) },
+@@ -61,6 +61,7 @@
+       Children()
+     }
+     // Overrides a Host, so a percentage inside a SwiftUI stack keeps the child's own size.
+-    .environment(\.universalPercentageParent, false)
++    .environment(\.universalPercentageParent, props.resolvesChildPercentages)
++    .relayPercentageParent()
+   }
+ }

@@ -148,6 +148,8 @@ jobs:
         run: |
           metrics=$(cd apps/mobile && node -p 'require("node:path").dirname(require.resolve("expo-app-metrics/package.json", {paths: [require.resolve("expo-observe/package.json")]}))')
           python3 compat/ios14/expo-services.py apps/mobile/node_modules "$metrics"
+      - name: Backport Expo SwiftUI views for the device build
+        run: bash compat/ios14/apply-ui.sh apps/mobile/node_modules/@expo/ui
       - name: Resolve native dependencies
         run: |
           cd "$APP_ROOT/ios"

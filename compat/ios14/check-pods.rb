@@ -25,7 +25,7 @@ end
 native = Xcodeproj::XCScheme.new
 targets = %w[T3TerminalNative T3PreviewTunnel T3NativeControls T3ComposerEditor T3ReviewDiffNative ExpoVideo]
 targets += %w[ExpoSymbols ExpoSharing ExpoNotifications ExpoAudio ExpoCamera ExpoCameraBarcodeScanning
-              ExpoImagePicker ExpoApplication ExpoAppMetrics EXUpdates]
+              ExpoImagePicker ExpoApplication ExpoAppMetrics EXUpdates ExpoUI]
 targets.each do |name|
   target = pods.targets.find { |candidate| candidate.name == name }
   abort "Missing native target #{name}" unless target
