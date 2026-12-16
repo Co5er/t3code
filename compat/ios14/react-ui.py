@@ -126,6 +126,7 @@ replace(config, "  UISheetPresentationController *sheet = controller.sheetPresen
       [owner.delegate sheetController:owner didChangeDetentIdentifier:@(index).stringValue];
     };
     adapter.expandsOnScroll = behaviorProvider.prefersScrollingExpandsWhenScrolledToEdge;
+    adapter.contentHeight = behaviorProvider.contentsHeight;
     [adapter configure:behaviorProvider.detents initial:behaviorProvider.initialDetentIndex reset:selectInitialDetent
                grabber:appearanceProvider.prefersGrabberVisible radius:appearanceProvider.preferredCornerRadius
               undimmed:appearanceProvider.largestUndimmedDetentIndex];

@@ -66,6 +66,16 @@ extern "C" void exerciseRelaySheet(UIViewController *source, void (^complete)(NS
     if (![changes isEqualToArray:@[@1, @0]] || fabs(sheet.presentedView.frame.size.height - maxHeight * 0.6) > 2) {
       return complete(@"FAIL inspector height or JS event order");
     }
+    [adapter configure:@[@(-1)] initial:0 reset:YES grabber:YES radius:20 undimmed:-1];
+    if (fabs(sheet.presentedView.frame.size.height - maxHeight) > 2) return complete(@"FAIL unmeasured content");
+    adapter.contentHeight = 213;
+    if (fabs(sheet.presentedView.frame.size.height - 213) > 2) return complete(@"FAIL fit to contents");
+    adapter.contentHeight = maxHeight + 100;
+    if (fabs(sheet.presentedView.frame.size.height - maxHeight) > 2) return complete(@"FAIL maximum content height");
+    [adapter configure:@[@0.6, @1] initial:-1 reset:YES grabber:YES radius:20 undimmed:-2];
+    if (adapter.selectedIndex != 1) return complete(@"FAIL last detent");
+    [adapter configure:@[@0.6, @1] initial:2 reset:YES grabber:YES radius:20 undimmed:-1];
+    if (adapter.selectedIndex != 0 || changes.count != 2) return complete(@"FAIL invalid index fallback");
     delegate.locked = YES;
     panBy(sheet, maxHeight);
     if (delegate.denied != 1 || !controller.presentingViewController || adapter.selectedIndex != 0 ||
@@ -74,7 +84,7 @@ extern "C" void exerciseRelaySheet(UIViewController *source, void (^complete)(NS
     }
     delegate.locked = NO;
     delegate.closed = ^{
-      complete(source.presentedViewController ? @"FAIL dismissal" : @"PASS sheet drag, resize, lock and dismissal");
+      complete(source.presentedViewController ? @"FAIL dismissal" : @"PASS sheet drag, resize, fit, index, lock and dismissal");
     };
     panBy(sheet, maxHeight);
   }];

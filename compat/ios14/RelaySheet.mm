@@ -65,10 +65,10 @@ static char relaySheetKey;
           grabber:(BOOL)grabber
            radius:(CGFloat)radius
          undimmed:(NSInteger)undimmed {
-  CGFloat previous = 0;
+  CGFloat previous = -1;
   for (NSNumber *fraction in fractions) {
     if (fractions.count == 1 && fraction.doubleValue == -1) break;
-    if (!(fraction.doubleValue > previous && fraction.doubleValue <= 1)) {
+    if (!(fraction.doubleValue >= 0 && fraction.doubleValue > previous && fraction.doubleValue <= 1)) {
       fractions = nil;
       break;
     }
@@ -76,9 +76,11 @@ static char relaySheetKey;
   }
   self.heights = fractions.count ? fractions : @[@1];
   NSInteger last = (NSInteger)self.heights.count - 1;
-  if (reset || self.selectedIndex < 0) self.selectedIndex = initial == -1 ? last : MAX(0, initial);
+  if (reset || self.selectedIndex < 0) {
+    self.selectedIndex = initial == -1 ? last : (initial >= 0 && initial <= last ? initial : 0);
+  }
   self.selectedIndex = MIN(self.selectedIndex, last);
-  self.undimmed = undimmed == -2 ? last : undimmed;
+  self.undimmed = undimmed == -2 ? last : (undimmed >= 0 && undimmed <= last ? undimmed : -1);
   self.radius = radius < 0 ? 16 : radius;
   self.grabber = grabber;
   [self.presentation refresh];
