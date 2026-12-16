@@ -54,7 +54,7 @@ private struct FormView: View {
 final class SmokeDelegate: UIResponder, UIApplicationDelegate {
   var window: UIWindow?
   private let state = FormState()
-  private let chart = UIHostingController(rootView: RelayUsage(props: ChartProps()).background(Color.white))
+  private let chart: UIViewController = UIHostingController(rootView: RelayUsage(props: ChartProps()).background(Color.white))
   private var started = false
 
   func application(_ app: UIApplication,
@@ -64,7 +64,7 @@ final class SmokeDelegate: UIResponder, UIApplicationDelegate {
     window.rootViewController = root
     self.window = window
     let form = UIHostingController(rootView: FormView(state: state))
-    for (controller, y) in [(chart as UIViewController, 80), (form as UIViewController, 220)] {
+    for (controller, y) in [(chart, 80), (form as UIViewController, 220)] {
       root.addChild(controller)
       root.view.addSubview(controller.view)
       controller.view.frame = CGRect(x: 20, y: CGFloat(y), width: 240, height: 120)
