@@ -75,6 +75,8 @@ jobs:
             apps/mobile/modules/t3-preview-tunnel apps/mobile/modules/t3-native-controls/ios \
             apps/mobile/modules/t3-composer-editor/ios apps/mobile/modules/t3-review-diff/ios \
             pnpm-lock.yaml patches/expo-video@58.0.14.patch patches/expo-widgets@58.0.29.patch
+      - name: Compile the Expo JSI bridge with the real React Native headers
+        run: bash compat/ios14/check-jsi.sh
       - name: Typecheck iOS 14.0 APIs using the SDK and Expo view fixture
         run: bash compat/ios14/check-native.sh --controls
       - name: Exercise the legacy WebKit path against an isolated desktop fixture

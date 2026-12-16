@@ -3,6 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
+from jsi_references import adapt_reference_types
+
 parser = argparse.ArgumentParser()
 parser.add_argument("package", type=Path)
 parser.add_argument("--swift-6-2", action="store_true")
@@ -55,8 +57,9 @@ body = body.replace(encode, "try encode(JavaScriptValue.Slot(destination.value),
 if args.swift_6_2:
     changes[path] = prefix + body
 
+adapt_reference_types(apple, changes)
 for path, source in changes.items():
-    staged = path.with_suffix(".swift.tmp")
+    staged = path.with_suffix(path.suffix + ".tmp")
     with staged.open("x", encoding="utf-8") as target:
         target.write(source)
     staged.replace(path)
