@@ -1,0 +1,81 @@
+#import "RelaySheet.h"
+
+// Drive the actual presentation and pan handler with reproducible input.
+// The simulator doesn't expose UIKit's touch injection APIs.
+@interface RelaySheetPresentation : UIPresentationController
+- (void)drag:(UIPanGestureRecognizer *)pan;
+@end
+
+@interface ProbePan : UIPanGestureRecognizer
+@property(nonatomic) UIGestureRecognizerState phase;
+@property(nonatomic) CGFloat delta;
+@end
+@implementation ProbePan
+- (UIGestureRecognizerState)state { return self.phase; }
+- (CGPoint)velocityInView:(UIView *)view { return CGPointZero; }
+- (CGPoint)translationInView:(UIView *)view { return CGPointMake(0, self.delta); }
+@end
+
+@interface ProbeDelegate : NSObject <UIAdaptivePresentationControllerDelegate>
+@property(nonatomic) BOOL locked;
+@property(nonatomic) NSInteger denied;
+@property(nonatomic, copy) void (^closed)(void);
+@end
+@implementation ProbeDelegate
+- (BOOL)presentationControllerShouldDismiss:(UIPresentationController *)controller { return !self.locked; }
+- (void)presentationControllerDidAttemptToDismiss:(UIPresentationController *)controller { self.denied++; }
+- (void)presentationControllerDidDismiss:(UIPresentationController *)controller { self.closed(); }
+@end
+
+static void panBy(RelaySheetPresentation *presentation, CGFloat change) {
+  ProbePan *pan = [ProbePan new];
+  pan.delta = change;
+  pan.phase = UIGestureRecognizerStateBegan;
+  [presentation drag:pan];
+  pan.phase = UIGestureRecognizerStateChanged;
+  [presentation drag:pan];
+  pan.phase = UIGestureRecognizerStateEnded;
+  [presentation drag:pan];
+}
+
+extern "C" void exerciseRelaySheet(UIViewController *source, void (^complete)(NSString *)) {
+  ProbeDelegate *delegate = [ProbeDelegate new];
+  UIViewController *controller = [UIViewController new];
+  controller.view.backgroundColor = UIColor.systemBackgroundColor;
+  RelaySheet *adapter = [RelaySheet attachTo:controller delegate:delegate];
+  NSMutableArray<NSNumber *> *changes = [NSMutableArray array];
+  adapter.onChange = ^(NSInteger index) { [changes addObject:@(index)]; };
+  [adapter configure:@[@0.5, @1] initial:0 reset:YES grabber:YES radius:20 undimmed:-1];
+  [source presentViewController:controller animated:YES completion:^{
+    if (![controller.presentationController isKindOfClass:RelaySheetPresentation.class]) {
+      return complete(@"FAIL custom presentation");
+    }
+    RelaySheetPresentation *sheet = (RelaySheetPresentation *)controller.presentationController;
+    CGFloat maxHeight = sheet.containerView.bounds.size.height - sheet.containerView.safeAreaInsets.top - 8;
+    CGFloat half = sheet.presentedView.frame.size.height;
+    if (half < 100 || fabs(half - maxHeight * 0.5) > 2) {
+      return complete([NSString stringWithFormat:@"FAIL initial height %.1f of %.1f", half, maxHeight]);
+    }
+    panBy(sheet, -half);
+    if (adapter.selectedIndex != 1 || fabs(sheet.presentedView.frame.size.height - maxHeight) > 2) {
+      return complete(@"FAIL expansion");
+    }
+    [adapter configure:@[@0.6, @1] initial:0 reset:NO grabber:YES radius:20 undimmed:-1];
+    if (adapter.selectedIndex != 1) return complete(@"FAIL state lost on layout");
+    panBy(sheet, maxHeight * 0.4);
+    if (![changes isEqualToArray:@[@1, @0]] || fabs(sheet.presentedView.frame.size.height - maxHeight * 0.6) > 2) {
+      return complete(@"FAIL inspector height or JS event order");
+    }
+    delegate.locked = YES;
+    panBy(sheet, maxHeight);
+    if (delegate.denied != 1 || !controller.presentingViewController || adapter.selectedIndex != 0 ||
+        fabs(sheet.presentedView.frame.size.height - maxHeight * 0.6) > 2) {
+      return complete(@"FAIL locked sheet dismissal");
+    }
+    delegate.locked = NO;
+    delegate.closed = ^{
+      complete(source.presentedViewController ? @"FAIL dismissal" : @"PASS sheet drag, resize, lock and dismissal");
+    };
+    panBy(sheet, maxHeight);
+  }];
+}

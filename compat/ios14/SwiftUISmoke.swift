@@ -141,7 +141,9 @@ final class SmokeDelegate: UIResponder, UIApplicationDelegate {
         guard top[2] > top[0], base[0] > base[2], empty.prefix(3).allSatisfy({ $0 > 240 }),
               last[1] > last[0] else { return finish("FAIL bars \(style.rawValue) \(top) \(base) \(empty) \(last)") }
       }
-      finish("PASS focus, password, graphemes, submit and stacked bars in light and dark mode")
+      exerciseRelaySheet(window!.rootViewController!) { result in
+        self.finish(result + " · focus, password, graphemes, submit and stacked bars in light and dark mode")
+      }
     }
   }
 }

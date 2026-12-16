@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Standalone smoke test for the two legacy controls. No T3 server or account.
+# Standalone smoke test for the legacy controls. No T3 server or account.
 set -euo pipefail
 work="$(mktemp -d)"
 app="$work/RelaySmoke.app"
@@ -14,8 +14,18 @@ from pathlib import Path
     UIDeviceFamily=[1], MinimumOSVersion='14.0', UILaunchScreen={}
 )))
 PY
+cat > "$work/Bridge.h" <<'OBJC'
+#import <UIKit/UIKit.h>
+void exerciseRelaySheet(UIViewController * _Nonnull source, void (^ _Nonnull complete)(NSString * _Nonnull));
+OBJC
+target="$(uname -m)-apple-ios14.0-simulator"
+for file in RelaySheet check-sheet; do
+  xcrun --sdk iphonesimulator clang++ -target "$target" -std=c++20 -fobjc-arc -fmodules \
+    -c "compat/ios14/$file.mm" -o "$work/$file.o"
+done
 xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library \
-  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios14.0-simulator" \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$target" \
+  -import-objc-header "$work/Bridge.h" "$work/RelaySheet.o" "$work/check-sheet.o" -lc++ \
   compat/ios14/SwiftUISmoke.swift compat/ios14/swiftui/Relay{Input,Usage}.swift -o "$app/RelaySmoke"
 codesign --force --sign - "$app"
 xcrun simctl list runtimes --json > "$work/runtimes.json"
