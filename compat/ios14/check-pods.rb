@@ -7,9 +7,8 @@ pods = Xcodeproj::Project.open("Pods/Pods.xcodeproj")
 if ARGV == ["--probes"]
   # Xcode normally stops reporting independent failures after the first pod.
   # Check the largest Apple API surfaces first, using the same build products.
-  priority = %w[ExpoSharing ExpoUI ExpoFileSystem ExpoAudio ExpoImage ExpoCamera
-                ExpoBlur ExpoGlassEffect ExpoNotifications ExpoImagePicker ExpoWidgets
-                ExpoDocumentPicker ExpoWebBrowser ExpoCrypto ExpoSQLite]
+  priority = %w[ExpoNotifications ExpoAudio ExpoCamera ExpoCameraBarcodeScanning ExpoImagePicker
+                ExpoApplication ExpoAppMetrics EXUpdates ExpoObserve ExpoUI ExpoWidgets]
   candidates = pods.targets.select do |target|
     target.name.match?(/\A(?:Expo|EX|RN)[A-Za-z0-9]+\z/) &&
       target.respond_to?(:product_type) && target.product_type == "com.apple.product-type.library.static"
@@ -25,10 +24,13 @@ end
 
 native = Xcodeproj::XCScheme.new
 targets = %w[T3TerminalNative T3PreviewTunnel T3NativeControls T3ComposerEditor T3ReviewDiffNative ExpoVideo]
+targets += %w[ExpoSymbols ExpoSharing ExpoNotifications ExpoAudio ExpoCamera ExpoCameraBarcodeScanning
+              ExpoImagePicker ExpoApplication ExpoAppMetrics EXUpdates]
 targets.each do |name|
   target = pods.targets.find { |candidate| candidate.name == name }
   abort "Missing native target #{name}" unless target
   native.add_build_target(target)
 end
 native.save_as(pods.path, "RelayNativeChecks")
+File.write(File.join(ENV.fetch("RUNNER_TEMP"), "native-targets.txt"), targets.join("\n") + "\n")
 puts "Checking #{targets.join(', ')}"

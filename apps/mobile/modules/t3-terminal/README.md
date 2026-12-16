@@ -49,9 +49,11 @@ object and links both slices. It installs the verified framework in the disposab
 before Expo prebuild. The `ghostty-ios14` artifact contains the contents of `GhosttyKit.xcframework`.
 
 For a quick push, include `[ios14-sdk]` in the commit message to run only the iPhone SDK and
-WebKit probes, or `[ios14-native]` to also rebuild or restore and link Ghostty. Omit both tags
-to run the full device build after the probes pass. The SDK probe uses a minimal Expo interface,
-so the app build and an iOS 14 device test are still needed to validate rendering and input.
+WebKit probes, or `[ios14-native]` to also rebuild or restore and link Ghostty. The
+`[ios14-modules]` option builds the backported device libraries against the real Expo and React
+Native dependencies without assembling an IPA. Omit all three tags for the full app build.
+Add `[ios14-intel]` to cross-compile on an Intel Mac when Apple Silicon runners are unavailable.
+The SDK probe uses a minimal Expo interface. Rendering and input still need an iOS 14 device test.
 
 ## Rebuilding libghostty-vt for Android
 

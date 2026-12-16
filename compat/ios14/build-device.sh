@@ -23,4 +23,11 @@ xcodebuild -workspace "$app.xcworkspace" -scheme "$scheme" \
   build > "$log" 2>&1 || status=$?
 LC_ALL=C grep -E 'error:|BUILD (FAILED|SUCCEEDED)|^Libtool .*/lib(T3[[:alnum:]]+|ExpoVideo)[.]a ' "$log" || true
 if [[ "$status" != 0 ]]; then tail -n 15 "$log" || true; fi
+if [[ "$status" == 0 && "$1" == modules ]]; then
+  while read -r name; do
+    archive="$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/$name/lib$name.a"
+    [[ -s "$archive" ]] || { echo "Missing device library $name"; exit 1; }
+    echo "Device library built: $name"
+  done < "$RUNNER_TEMP/native-targets.txt"
+fi
 exit "$status"

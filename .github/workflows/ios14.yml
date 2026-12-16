@@ -153,12 +153,14 @@ jobs:
           cd "$APP_ROOT/ios"
           pod install
           ruby "$GITHUB_WORKSPACE/compat/ios14/check-pods.rb"
-      - name: Compile the six backported modules with real Expo and React Native
+      - name: Compile and check backported libraries with real Expo and React Native
+        id: modules
         run: |
           cd "$APP_ROOT/ios"
           bash "$GITHUB_WORKSPACE/compat/ios14/build-device.sh" modules
       - name: Compile device app and verify iOS 14 binaries
         id: device
+        if: ${{ !contains(github.event.head_commit.message, '[ios14-modules]') }}
         run: |
           set -euo pipefail
           cd "$APP_ROOT/ios"
@@ -173,8 +175,8 @@ jobs:
           mkdir Payload
           ditto "${apps[0]}" "Payload/${apps[0]}"
           ditto -c -k --keepParent Payload "$RUNNER_TEMP/Relay-modern-ios14.ipa"
-      - name: Check independent dependencies after an app compiler failure
-        if: ${{ failure() && steps.device.outcome == 'failure' }}
+      - name: Check independent dependencies after a compiler failure
+        if: ${{ failure() && (steps.modules.outcome == 'failure' || steps.device.outcome == 'failure') }}
         run: |
           cd "$APP_ROOT/ios"
           ruby "$GITHUB_WORKSPACE/compat/ios14/check-pods.rb" --probes > "$RUNNER_TEMP/probes.txt"
@@ -195,6 +197,7 @@ jobs:
             fi
           done < "$RUNNER_TEMP/probes.txt"
       - uses: actions/upload-artifact@v4
+        if: ${{ success() && steps.device.outcome == 'success' }}
         with:
           name: relay-modern-ios14
           path: ${{ runner.temp }}/Relay-modern-ios14.ipa
