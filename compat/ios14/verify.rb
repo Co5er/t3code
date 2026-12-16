@@ -19,6 +19,9 @@ main = File.join(app, info.fetch("CFBundleExecutable"))
 binaries = [main] + Dir.glob("#{app}/**/*.dylib")
 Dir.glob("#{app}/**/*.{framework,appex}").each do |dir|
   plist = load_info(dir)
+  if plist["MinimumOSVersion"] && Gem::Version.new(plist["MinimumOSVersion"]) > target
+    abort "#{dir} declares iOS #{plist['MinimumOSVersion']}"
+  end
   binaries << File.join(dir, plist.fetch("CFBundleExecutable"))
 end
 binaries.each do |binary|

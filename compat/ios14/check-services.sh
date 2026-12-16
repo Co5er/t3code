@@ -139,3 +139,42 @@ SWIFT
 xcrun --sdk iphoneos swiftc -swift-version 6 -sdk "$sdk" -target arm64-apple-ios14.0 \
   -c "$probe/Observe.swift" -o "$probe/Observe.o"
 xcrun swift -swift-version 6 "$probe/Observe.swift"
+
+# Compile without Swift Regex for the phone. Compare against the original
+# matcher on the Mac where it is available.
+jsi=compat/ios14/RelayJSICompatibility.swift
+xcrun --sdk iphoneos swiftc -swift-version 6 -sdk "$sdk" -target arm64-apple-ios14.0 \
+  -c "$jsi" -o "$probe/JSI.o"
+cat "$jsi" > "$probe/Lock.swift"
+cat >> "$probe/Lock.swift" <<'SWIFT'
+func testJSI() {
+  let count = RelayJSILock(initialState: 0)
+  DispatchQueue.concurrentPerform(iterations: 10000) { _ in
+    count.withLock { $0 += 1 }
+  }
+  precondition(count.withLock { $0 } == 10000)
+  let wake = RelayJSILock(initialState: false)
+  wake.withLock { $0 = true }
+  precondition(wake.withLock { $0 })
+  let pending = RelayJSILock<[() -> Int]>(uncheckedState: [])
+  for n in 0..<8 { pending.withLockUnchecked { $0.append { n } } }
+  let batch = pending.withLockUnchecked { callbacks in
+    defer { callbacks.removeAll() }
+    return callbacks
+  }
+  precondition(batch.map { $0() } == Array(0..<8))
+  precondition(pending.withLockUnchecked { $0.isEmpty })
+  var candidates = ["", "A1", "_", "$Name", "中文", "a\u{301}", "a\n", "0b", "a b", "💬"]
+  for i in 0..<128 {
+    let c = String(UnicodeScalar(i)!)
+    candidates.append(contentsOf: [c, c + "x", "x" + c])
+  }
+  for name in candidates {
+    let expected = name.wholeMatch(of: /^[a-zA-Z_$][a-zA-Z0-9_$]*$/) != nil
+    precondition(relayJSIIdentifier(name) == expected)
+  }
+  print("JSI checks passed: 10000 increments, wake, callback order and \(candidates.count) identifiers")
+}
+testJSI()
+SWIFT
+xcrun swift -swift-version 6 "$probe/Lock.swift"
