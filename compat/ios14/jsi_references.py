@@ -71,6 +71,8 @@ FORWARD = re.compile(
 
 def overloads(header):
     declarations = []
+    # RN macOS 0.81 has a separate property lookup shim, absent on iPhone.
+    header = re.sub(r"^#if TARGET_OS_OSX\n.*?^#endif\b", "", header, flags=re.M | re.S)
     for result, name, params in FORWARD.findall(header):
         arguments = []
         for arg in re.split(r",\s*(?![^(]*\))", params.strip()):
@@ -119,7 +121,7 @@ def adapt_reference_types(apple, changes):
     forwarders = []
     for file in ("JSIUtils.h", "TypedArray.h", "Microtasks.h"):
         forwarders.extend(overloads(read(headers / file)))
-    if len(forwarders) != 48:
+    if len(forwarders) != 47:
         raise ValueError("Review Expo's JSI runtime parameters")
     changes[headers / bridge] = "\n".join([
         read(Path(__file__).with_name(bridge)), "#ifdef __cplusplus", "#pragma clang assume_nonnull begin",
