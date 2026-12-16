@@ -203,6 +203,16 @@ update("observe", "ObserveUserDefaults.swift",
        ("newValue?.ISO8601Format()", "newValue?.relayTimestamp()"))
 update("observe", "OpenTelemetry.swift",
        ("try? Date.ISO8601FormatStyle().parse(dateString)", "Date.relayMetricDate(from: dateString)"))
+update("observe", "ObserveModule.swift",
+       ('self.emit(event: "configure", payload: ["integrations": self.lastIntegrations])',
+        """do {
+        self.emit(event: "configure", payload: try relayObservePayload(self.lastIntegrations))
+      } catch {
+        observeLogger.warn("[EAS Observe] Unable to encode the integrations configuration")
+      }"""))
+changes[roots["expo-observe"] / "ios/ObserveModule.swift"] += (
+    "\n" + Path(__file__).with_name("ObservePayload.swift").read_text(encoding="utf-8")
+)
 helper = Path(__file__).with_name("MetricsTimestamp.swift").read_text(encoding="utf-8")
 for package, file in [("expo-app-metrics", "Metric.swift"), ("expo-observe", "OpenTelemetry.swift")]:
     changes[roots[package] / "ios" / file] += "\n" + helper

@@ -94,3 +94,48 @@ precondition(!flag.withLock { $0 })
 print("Service checks passed: timestamp precision, reserved fields and 10001 concurrent flag toggles")
 SWIFT
 xcrun swift -swift-version 5 "$probe/main.swift"
+
+# Match ExpoObserve's Swift 6 setting and the real EventEmitter transfer.
+# Build object code so Swift's region isolation diagnostics actually run.
+observe="$probe/expo-observe/ios/ObserveModule.swift"
+{
+  sed -n '/^import Foundation$/,$p' "$observe"
+  cat <<'SWIFT'
+struct Config { var integrations: [String: Any]? }
+final class ObserveFixture {
+  var lastIntegrations: [String: Any] = [:]
+  var events: [[String: Any]] = []
+  var warnings = 0
+  var observeLogger: ObserveFixture { self }
+  func warn(_ message: String) { warnings += 1 }
+  func emit<P>(event: String, payload: sending P) {
+    precondition(event == "configure")
+    let message = payload as! [String: [String: Any]]
+    events.append(message["integrations"]!)
+  }
+  func configure(_ config: Config) {
+SWIFT
+  sed -n '/^      self.lastIntegrations = config.integrations/,/^    }$/p' "$observe"
+  cat <<'SWIFT'
+}
+let fixture = ObserveFixture()
+let filters = NSMutableArray(array: ["session"])
+let navigation = NSMutableDictionary(dictionary: ["filteredParams": filters])
+fixture.configure(Config(integrations: ["expo-router": navigation, "react-navigation": true]))
+precondition(fixture.lastIntegrations["react-navigation"] as? Bool == true)
+filters.add("user")
+navigation["enabled"] = false
+fixture.configure(Config(integrations: nil))
+precondition(fixture.lastIntegrations.isEmpty && fixture.events.count == 2)
+let original = fixture.events[0]["expo-router"] as! [String: Any]
+precondition(original["filteredParams"] as? [String] == ["session"] && original["enabled"] == nil)
+precondition(fixture.events[0]["react-navigation"] as? Bool == true)
+precondition(fixture.events[1].isEmpty && fixture.warnings == 0)
+fixture.configure(Config(integrations: ["unsupported": Date()]))
+precondition(fixture.events.count == 2 && fixture.warnings == 1)
+print("Swift 6 Observe checks passed: isolated payload, retained config, reset and invalid input")
+SWIFT
+} > "$probe/Observe.swift"
+xcrun --sdk iphoneos swiftc -swift-version 6 -sdk "$sdk" -target arm64-apple-ios14.0 \
+  -c "$probe/Observe.swift" -o "$probe/Observe.o"
+xcrun swift -swift-version 6 "$probe/Observe.swift"

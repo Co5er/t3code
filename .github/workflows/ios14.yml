@@ -211,6 +211,16 @@ jobs:
           mkdir Payload
           ditto "${apps[0]}" "Payload/${apps[0]}"
           ditto -c -k --keepParent Payload "$RUNNER_TEMP/Relay-modern-ios14.ipa"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: modern-compiler-log
+          path: |
+            ${{ runner.temp }}/modules.log
+            ${{ runner.temp }}/app.log
+            ${{ runner.temp }}/unchecked-app.zip
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Check independent dependencies after a compiler failure
         if: ${{ failure() && (steps.modules.outcome == 'failure' || steps.device.outcome == 'failure') }}
         run: |
@@ -242,11 +252,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: modern-compiler-log
-          path: |
-            ${{ runner.temp }}/modules.log
-            ${{ runner.temp }}/app.log
-            ${{ runner.temp }}/Probe*.summary
-            ${{ runner.temp }}/unchecked-app.zip
+          name: modern-probe-summaries
+          path: ${{ runner.temp }}/Probe*.summary
           if-no-files-found: ignore
           retention-days: 3
