@@ -131,6 +131,10 @@ jobs:
           xcrun --sdk iphoneos swiftc -target arm64-apple-ios14.0 -typecheck compat/ios14/ExpoColorPatterns.swift
           core=$(cd apps/mobile && node -p 'require("node:path").dirname(require.resolve("expo-modules-core/package.json", {paths: [require.resolve("expo/package.json")]}))')
           ruby compat/ios14/expo-core.rb "$core"
+          if [[ "$RUNNER_ARCH" = X64 ]]; then
+            jsi=$(node -p 'require("node:path").dirname(require.resolve("expo-modules-jsi/package.json", {paths: [process.argv[1]]}))' "$core")
+            python3 compat/ios14/expo-jsi.py "$jsi"
+          fi
       - name: Backport AVFoundation loading and playback for Expo Video
         run: python3 compat/ios14/expo-video.py apps/mobile/node_modules/expo-video
       - name: Keep native symbols and tints on iOS 14
