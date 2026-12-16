@@ -71,7 +71,9 @@ jobs:
   build:
     needs: [terminal, sdk]
     if: ${{ success() && !contains(github.event.head_commit.message, '[ios14-native]') && !contains(github.event.head_commit.message, '[ios14-sdk]') }}
-    runs-on: macos-26
+    # An Intel host can cross-compile the same arm64 iPhone target if the
+    # hosted Apple Silicon pool fails to acquire this job.
+    runs-on: ${{ contains(github.event.head_commit.message, '[ios14-intel]') && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 155
     env:
       CI: "1"
@@ -92,6 +94,9 @@ jobs:
       # breaks checkout's credential cleanup. Fetch the public commit anonymously.
       - name: Fetch the exact public source commit
         run: |
+          if [[ "$RUNNER_ARCH" = X64 ]]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
+          fi
           git init -q
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
