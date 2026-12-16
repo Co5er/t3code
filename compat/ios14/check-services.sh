@@ -20,6 +20,7 @@ audio="$probe/expo-audio/ios"
 notifications="$probe/expo-notifications/ios/ExpoNotifications/Notifications/NotificationRecords.swift"
 {
   cat compat/ios14/MetricsTimestamp.swift
+  sed -n '/^private func nsFromISOString(/,/^}/p' "$probe/expo-observe/ios/OpenTelemetry.swift"
   sed -n '/^private final class AudioEnabledFlag/,/^}$/p' "$audio/AudioModule.swift"
   sed -n '/^private func isReservedAttribute/,/^}$/p' "$metrics/LogEvents/AttributeValidation.swift"
 } > "$probe/helpers.swift"
@@ -78,7 +79,13 @@ for fractional in [true, false, true] {
   let stamp = sample.legacyMetricTimestamp(fractional: fractional)
   precondition(stamp == (fractional ? "2023-01-01T00:00:00.125Z" : "2023-01-01T00:00:00Z"))
   precondition(stamp == sample.relayTimestamp(fractional: fractional))
+  let expected = fractional ? sample : Date(timeIntervalSince1970: 1672531200)
+  precondition(Date.legacyMetricDate(from: stamp) == expected)
+  precondition(Date.relayMetricDate(from: stamp) == expected)
+  precondition(nsFromISOString(stamp) == (fractional ? 1672531200125000000 : 1672531200000000000))
 }
+precondition(Date.legacyMetricDate(from: "2023-01-01T08:00:00.125+08:00") == sample)
+precondition(Date.relayMetricDate(from: "invalid") == nil)
 precondition(["session.id", "event.name", "expo.log.display_name"].allSatisfy(isReservedAttribute))
 precondition(!["session.id2", "custom", "expo.", "expo"].contains(where: isReservedAttribute))
 private let flag = AudioEnabledFlag()

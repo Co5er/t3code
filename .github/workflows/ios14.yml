@@ -182,6 +182,8 @@ jobs:
           python3 compat/ios14/expo-services.py apps/mobile/node_modules "$metrics"
       - name: Backport Expo SwiftUI views for the device build
         run: bash compat/ios14/apply-ui.sh apps/mobile/node_modules/@expo/ui apps/mobile/node_modules/expo-widgets
+      - name: Backport native sheets, scroll views, actions and display links
+        run: python3 compat/ios14/react-ui.py apps/mobile/node_modules
       - name: Resolve native dependencies
         run: |
           cd "$APP_ROOT/ios"

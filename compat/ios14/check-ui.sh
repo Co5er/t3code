@@ -2,6 +2,8 @@
 # Compile the Expo UI adapter with Apple's SDK before the full React Native build.
 set -euo pipefail
 probe="$(mktemp -d)"
+xcrun --sdk iphoneos clang++ -target arm64-apple-ios14.0 -std=c++20 -fobjc-arc -fmodules \
+  -Werror=unguarded-availability-new -fsyntax-only compat/ios14/RelaySheet.mm
 ios="$probe/package/ios"
 fetch() {
   local name="$1" directory="$2" spec="$3" digest

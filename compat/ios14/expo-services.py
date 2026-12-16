@@ -12,6 +12,7 @@ versions = {
     "expo-notifications": "58.1.9",
     "expo-updates": "58.0.22",
     "expo-app-metrics": "58.0.15",
+    "expo-observe": "58.0.19",
 }
 
 if sys.argv[1:] == ["--packages"]:
@@ -190,8 +191,21 @@ for path in (metrics / "ios").rglob("*.swift"):
     adapted = adapted.replace(".ISO8601Format()", ".relayTimestamp()")
     if source != adapted:
         changes[path.resolve()] = adapted
-helper = Path(__file__).with_name("MetricsTimestamp.swift")
-changes[metrics.resolve() / "ios/Metric.swift"] += "\n" + helper.read_text(encoding="utf-8")
+# Observe reads the timestamps emitted by AppMetrics. Keep the same codec in
+# both modules without exposing additional public API to Expo.
+dispatch = roots["expo-observe"] / "ios/Observability.swift"
+source = dispatch.read_text(encoding="utf-8")
+assignment = "ObserveUserDefaults.lastDispatchDate = Date.now"
+if source.count(assignment) != 6:
+    raise ValueError("Review Expo Observe dispatch dates")
+changes[dispatch] = source.replace(assignment, "ObserveUserDefaults.lastDispatchDate = Date()")
+update("observe", "ObserveUserDefaults.swift",
+       ("newValue?.ISO8601Format()", "newValue?.relayTimestamp()"))
+update("observe", "OpenTelemetry.swift",
+       ("try? Date.ISO8601FormatStyle().parse(dateString)", "Date.relayMetricDate(from: dateString)"))
+helper = Path(__file__).with_name("MetricsTimestamp.swift").read_text(encoding="utf-8")
+for package, file in [("expo-app-metrics", "Metric.swift"), ("expo-observe", "OpenTelemetry.swift")]:
+    changes[roots[package] / "ios" / file] += "\n" + helper
 
 for path, source in changes.items():
     staged = path.with_suffix(".swift.tmp")
