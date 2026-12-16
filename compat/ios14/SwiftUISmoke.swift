@@ -4,6 +4,9 @@ import UIKit
 // Provide only the data consumed by the adapters. The device build checks
 // the actual bridge types. This executable always renders the legacy views,
 // even when the simulator has Swift Charts, FocusState and text selection.
+enum SubmitLabelType {
+  case continueLabel, done, go, join, next, `return`, route, search, send
+}
 struct ChartDataPoint {
   let xValue: String
   let y: Double
@@ -41,7 +44,7 @@ private struct FormView: View {
                  onSelection: { state.selection = $0 },
                  onEdit: { state.text = $0; state.edits.append($0) },
                  onFocus: { state.focused = $0 })
-        .environment(\.relayReturnKey, .send)
+        .environment(\.relayReturnKey, SubmitLabelType.send.legacyReturnKey)
         .environment(\.relaySubmit, { state.submissions += 1 })
       RelayInput(value: "test", placeholder: "", secure: true, maximum: nil, focused: false,
                  onEdit: { _ in }, onFocus: { _ in })
