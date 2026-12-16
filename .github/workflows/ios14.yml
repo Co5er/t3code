@@ -44,7 +44,23 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  swiftui-smoke:
+    if: ${{ contains(github.event.head_commit.message, '[ios14-ui-sim]') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - name: Exercise fallback controls directly on a simulated iPhone
+        run: |
+          git init -q
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- compat/ios14
+          bash compat/ios14/check-ui-runtime.sh
+
   sdk:
+    if: ${{ !contains(github.event.head_commit.message, '[ios14-ui-sim]') || !contains(github.event.head_commit.message, '[ios14-sdk]') }}
     runs-on: macos-15-intel
     timeout-minutes: 18
     env:
