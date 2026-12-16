@@ -70,6 +70,9 @@ jobs:
       - name: Verify the iOS 14 notification, camera, audio and metrics adapters
         if: ${{ !cancelled() }}
         run: bash compat/ios14/check-services.sh
+      - name: Check SwiftUI availability, layout, input and usage data
+        if: ${{ !cancelled() }}
+        run: bash compat/ios14/check-ui.sh
 
   build:
     needs: [terminal, sdk]
