@@ -17,6 +17,10 @@ public extension Record {
 }
 public struct Either<A, B> { public func get<T>() -> T? { nil } }
 public class AppContext {}
+public struct Logger {
+  public func warn(_ message: String) {}
+}
+public let log = Logger()
 public struct EventDispatcher {
   public init() {}
   public func callAsFunction(_ body: Dict = [:]) {}

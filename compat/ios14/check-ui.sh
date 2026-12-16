@@ -3,15 +3,22 @@
 set -euo pipefail
 probe="$(mktemp -d)"
 ios="$probe/package/ios"
-mkdir "$probe/package"
-digest="$(awk -v spec="'@expo/ui@58.0.29':" '$1 == spec && NF == 1 {getline; sub(/}$/, "", $3); print $3; exit}' pnpm-lock.yaml)"
-curl -fsSL --retry 3 "https://registry.npmjs.org/@expo/ui/-/ui-58.0.29.tgz" -o "$probe/ui.tgz"
-test "sha512-$(openssl dgst -sha512 -binary "$probe/ui.tgz" | openssl base64 -A)" = "$digest"
-tar -xzf "$probe/ui.tgz" --strip-components=1 -C "$probe/package"
-bash compat/ios14/apply-ui.sh "$probe/package"
+fetch() {
+  local name="$1" directory="$2" spec="$3" digest
+  mkdir "$directory"
+  digest="$(awk -v spec="$spec:" '$1 == spec && NF == 1 {getline; sub(/}$/, "", $3); print $3; exit}' pnpm-lock.yaml)"
+  curl -fsSL --retry 3 "https://registry.npmjs.org/$name/-/${name##*/}-58.0.29.tgz" -o "$directory.tgz"
+  test "sha512-$(openssl dgst -sha512 -binary "$directory.tgz" | openssl base64 -A)" = "$digest"
+  tar -xzf "$directory.tgz" --strip-components=1 -C "$directory"
+}
+fetch @expo/ui "$probe/package" "'@expo/ui@58.0.29'"
+fetch expo-widgets "$probe/widgets" "expo-widgets@58.0.29"
+patch="$PWD/patches/expo-widgets@58.0.29.patch"
+(cd "$probe/widgets" && git apply --no-index --include='ios/*' "$patch")
+bash compat/ios14/apply-ui.sh "$probe/package" "$probe/widgets"
 
 swift=(xcrun --sdk iphoneos swiftc -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios14.0 -swift-version 5)
-find "$ios" -name '*.swift' -print0 | xargs -0 "${swift[@]}" -parse
+find "$ios" "$probe/widgets/ios" -name '*.swift' -print0 | xargs -0 "${swift[@]}" -parse
 "${swift[@]}" -emit-module -module-name ExpoModulesCore compat/ios14/ExpoUIFixture.swift \
   -emit-module-path "$probe/ExpoModulesCore.swiftmodule"
 {

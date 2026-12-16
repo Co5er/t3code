@@ -16,6 +16,8 @@ jobs:
     if: ${{ !contains(github.event.head_commit.message, '[ios14-sdk]') }}
     runs-on: macos-15-intel
     timeout-minutes: 50
+    outputs:
+      kit-key: ${{ steps.recipe.outputs.key }}
     steps:
       - name: Fetch the pinned terminal recipe
         run: |
@@ -23,11 +25,13 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
           git checkout FETCH_HEAD -- compat/ios14 apps/mobile/modules/t3-terminal
+      - id: recipe
+        run: echo "key=ghostty-ios14-${{ runner.arch }}-${{ hashFiles('compat/ios14/ghostty.py', 'compat/ios14/build-ghostty.sh', 'apps/mobile/modules/t3-terminal/scripts/build-libghostty-ios16.sh', 'apps/mobile/modules/t3-terminal/THIRD_PARTY_NOTICES.md') }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         id: kit
         with:
           path: ${{ runner.temp }}/ghostty-ios14
-          key: ghostty-ios14-${{ runner.arch }}-${{ hashFiles('compat/ios14/ghostty.py', 'compat/ios14/build-ghostty.sh', 'apps/mobile/modules/t3-terminal/scripts/build-libghostty-ios16.sh', 'apps/mobile/modules/t3-terminal/THIRD_PARTY_NOTICES.md') }}
+          key: ${{ steps.recipe.outputs.key }}
       - name: Build both arm64 Ghostty slices from pinned source
         if: steps.kit.outputs.cache-hit != 'true'
         run: bash compat/ios14/build-ghostty.sh
@@ -54,7 +58,7 @@ jobs:
           git checkout FETCH_HEAD -- compat/ios14 apps/mobile/modules/t3-terminal \
             apps/mobile/modules/t3-preview-tunnel apps/mobile/modules/t3-native-controls/ios \
             apps/mobile/modules/t3-composer-editor/ios apps/mobile/modules/t3-review-diff/ios \
-            pnpm-lock.yaml patches/expo-video@58.0.14.patch
+            pnpm-lock.yaml patches/expo-video@58.0.14.patch patches/expo-widgets@58.0.29.patch
       - name: Typecheck iOS 14.0 APIs using the SDK and Expo view fixture
         run: bash compat/ios14/check-native.sh --controls
       - name: Exercise the legacy WebKit path against an isolated desktop fixture
@@ -111,12 +115,21 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"
+      - uses: actions/cache/restore@v4
+        id: terminal-kit
+        with:
+          key: ${{ needs.terminal.outputs.kit-key }}
+          path: ${{ runner.temp }}/ghostty-ios14
       - uses: actions/download-artifact@v4
+        if: steps.terminal-kit.outputs.cache-hit != 'true'
         with:
           name: ghostty-ios14
-          path: apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework
+          path: ${{ runner.temp }}/ghostty-ios14
       - name: Confirm the iOS 14 terminal before generating the app
-        run: python3 compat/ios14/ghostty.py verify apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework
+        run: |
+          kit=apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework
+          ditto "$RUNNER_TEMP/ghostty-ios14" "$kit"
+          python3 compat/ios14/ghostty.py verify "$kit"
       - name: Prepare Apple build tools
         run: |
           xcodebuild -version
@@ -152,7 +165,7 @@ jobs:
           metrics=$(cd apps/mobile && node -p 'require("node:path").dirname(require.resolve("expo-app-metrics/package.json", {paths: [require.resolve("expo-observe/package.json")]}))')
           python3 compat/ios14/expo-services.py apps/mobile/node_modules "$metrics"
       - name: Backport Expo SwiftUI views for the device build
-        run: bash compat/ios14/apply-ui.sh apps/mobile/node_modules/@expo/ui
+        run: bash compat/ios14/apply-ui.sh apps/mobile/node_modules/@expo/ui apps/mobile/node_modules/expo-widgets
       - name: Resolve native dependencies
         run: |
           cd "$APP_ROOT/ios"
