@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Compile the affected Apple APIs on the device target before building Hermes.
+set -euo pipefail
+probe="$(mktemp -d)"
+python3 compat/ios14/expo-services.py --packages > "$probe/packages"
+while read -r spec; do
+  name="${spec%@*}"
+  version="${spec#*@}"
+  mkdir "$probe/$name"
+  digest="$(awk -v spec="$spec:" '$1 == spec && NF == 1 {getline; sub(/}$/, "", $3); print $3; exit}' pnpm-lock.yaml)"
+  curl -fsSL --retry 3 "https://registry.npmjs.org/$name/-/$name-$version.tgz" -o "$probe/$name.tgz"
+  test "sha512-$(openssl dgst -sha512 -binary "$probe/$name.tgz" | openssl base64 -A)" = "$digest"
+  tar -xzf "$probe/$name.tgz" --strip-components=1 -C "$probe/$name"
+done < "$probe/packages"
+python3 compat/ios14/expo-services.py "$probe" "$probe/expo-app-metrics"
+
+metrics="$probe/expo-app-metrics/ios"
+camera="$probe/expo-camera/ios"
+audio="$probe/expo-audio/ios"
+notifications="$probe/expo-notifications/ios/ExpoNotifications/Notifications/NotificationRecords.swift"
+{
+  cat compat/ios14/MetricsTimestamp.swift
+  sed -n '/^private final class AudioEnabledFlag/,/^}$/p' "$audio/AudioModule.swift"
+  sed -n '/^private func isReservedAttribute/,/^}$/p' "$metrics/LogEvents/AttributeValidation.swift"
+} > "$probe/helpers.swift"
+{
+  cat <<'SWIFT'
+import UserNotifications
+import Foundation
+import PhotosUI
+import StoreKit
+@preconcurrency import AVFoundation
+protocol Enumerable {}
+SWIFT
+  sed -n '/^enum InterruptionLevelEnum/,/^}$/p' "$notifications"
+  echo 'struct NotificationFixture { var interruptionLevel: InterruptionLevelEnum?'
+  echo 'mutating func read(_ request: UNNotificationRequest) {'
+  sed -n '/^    if #available(iOS 15.0, \*) {$/,/^    }$/p' "$notifications" | grep -B 1 -A 1 'self.interruptionLevel ='
+  echo '}'
+  echo 'func write(_ content: UNMutableNotificationContent) {'
+  sed -n '/if #available(iOS 15.0, \*), let interruptionLevel {/,/^    }$/p' "$notifications"
+  echo '} }'
+  echo 'struct AppFixture {'
+  sed -n '/^  func getStoreEnvironmentAsync/,/^  static func storeEnvironment/ p' "$probe/expo-application/ios/ApplicationModule.swift"
+  sed -n '/^  static func storeEnvironment/,/^  }$/p' "$probe/expo-application/ios/ApplicationModule.swift" | tail -n +2
+  echo '}'
+  echo 'struct PickerOptions { let orderedSelection: Bool }'
+  echo 'func picker(_ options: PickerOptions, _ configuration: inout PHPickerConfiguration) {'
+  grep -B 1 -A 1 'configuration.selection =' "$probe/expo-image-picker/ios/ImagePickerModule.swift"
+  echo '}'
+  echo 'func player(_ asset: AVURLAsset) -> AVPlayerItem {'
+  sed -n '/^    let asset = AVURLAsset(url: finalUrl, options: options)/,/^  }$/p' "$audio/AudioUtils.swift" | tail -n +2
+  echo 'let BARCODE_TYPES_KEY = "barcodeTypes"'
+  sed -n '/^class BarcodeScannerUtils {/,/^  }$/p' "$camera/Current/BarcodeScannerUtils.swift"
+  echo '}'
+  cat <<'SWIFT'
+protocol CameraSessionManagerDelegate: AnyObject {
+  var sessionQueue: DispatchQueue { get }
+  func onMountError(_ value: [String:String])
+}
+class CameraFixture: NSObject {
+  weak var delegate: CameraSessionManagerDelegate?
+  let session = AVCaptureSession()
+  private var runtimeErrorTask: Task<Void, Never>?
+  func updateSessionAudioIsMuted() {}
+SWIFT
+  sed -n '/^  func addErrorNotification()/,/^  var currentPhotoOutput:/{ /^  var currentPhotoOutput:/!p; }' "$camera/Current/CameraSessionManager.swift"
+  echo '}'
+} > "$probe/Services.swift"
+
+sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+xcrun --sdk iphoneos swiftc -swift-version 5 -sdk "$sdk" -target arm64-apple-ios14.0 -typecheck \
+  "$probe/Services.swift" "$probe/helpers.swift" "$camera/Common/DeviceDiscovery.swift" "$metrics/Network/NetworkPath.swift"
+cat "$probe/helpers.swift" > "$probe/main.swift"
+cat >> "$probe/main.swift" <<'SWIFT'
+let sample = Date(timeIntervalSince1970: 1672531200.125)
+for fractional in [true, false, true] {
+  let stamp = sample.legacyMetricTimestamp(fractional: fractional)
+  precondition(stamp == (fractional ? "2023-01-01T00:00:00.125Z" : "2023-01-01T00:00:00Z"))
+  precondition(stamp == sample.relayTimestamp(fractional: fractional))
+}
+precondition(["session.id", "event.name", "expo.log.display_name"].allSatisfy(isReservedAttribute))
+precondition(!["session.id2", "custom", "expo.", "expo"].contains(where: isReservedAttribute))
+private let flag = AudioEnabledFlag()
+DispatchQueue.concurrentPerform(iterations: 10001) { _ in flag.withLock { $0.toggle() } }
+precondition(!flag.withLock { $0 })
+print("Service checks passed: timestamp precision, reserved fields and 10001 concurrent flag toggles")
+SWIFT
+xcrun swift -swift-version 5 "$probe/main.swift"

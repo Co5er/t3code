@@ -67,6 +67,9 @@ jobs:
       - name: Check iOS 14 playback APIs and run AVFoundation media tests
         if: ${{ !cancelled() }}
         run: bash compat/ios14/check-video.sh
+      - name: Verify the iOS 14 notification, camera, audio and metrics adapters
+        if: ${{ !cancelled() }}
+        run: bash compat/ios14/check-services.sh
 
   build:
     needs: [terminal, sdk]
@@ -141,6 +144,10 @@ jobs:
         run: python3 compat/ios14/expo-symbols.py apps/mobile/node_modules/expo-symbols
       - name: Retain redirect-aware share metadata on iOS 14
         run: python3 compat/ios14/expo-sharing.py apps/mobile/node_modules/expo-sharing
+      - name: Backport Apple service APIs for the Expo device build
+        run: |
+          metrics=$(cd apps/mobile && node -p 'require("node:path").dirname(require.resolve("expo-app-metrics/package.json", {paths: [require.resolve("expo-observe/package.json")]}))')
+          python3 compat/ios14/expo-services.py apps/mobile/node_modules "$metrics"
       - name: Resolve native dependencies
         run: |
           cd "$APP_ROOT/ios"
