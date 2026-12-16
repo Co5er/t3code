@@ -56,14 +56,28 @@ if [[ "${1:-}" == "--controls" ]]; then
     views+=("$source")
   done
   "${swift[@]}" -typecheck -whole-module-optimization -I "$probe" "${views[@]}" || status=1
+  for spec in expo-symbols@58.0.5 expo-sharing@58.0.23; do
+    name="${spec%@*}"
+    version="${spec#*@}"
+    mkdir "$probe/$name"
+    digest="$(awk -v spec="$spec:" '$1 == spec && NF == 1 {getline; sub(/}$/, "", $3); print $3; exit}' pnpm-lock.yaml)"
+    curl -fsSL --retry 3 "https://registry.npmjs.org/$name/-/$name-$version.tgz" -o "$probe/$name.tgz"
+    test "sha512-$(openssl dgst -sha512 -binary "$probe/$name.tgz" | openssl base64 -A)" = "$digest"
+    tar -xzf "$probe/$name.tgz" --strip-components=1 -C "$probe/$name"
+    python3 "compat/ios14/$name.py" "$probe/$name"
+  done
   symbols="$probe/expo-symbols"
-  mkdir "$symbols"
-  digest="$(awk '/^  expo-symbols@58[.]0[.]5:$/ {getline; sub(/}$/, "", $3); print $3; exit}' pnpm-lock.yaml)"
-  curl -fsSL --retry 3 https://registry.npmjs.org/expo-symbols/-/expo-symbols-58.0.5.tgz -o "$probe/symbols.tgz"
-  test "sha512-$(openssl dgst -sha512 -binary "$probe/symbols.tgz" | openssl base64 -A)" = "$digest"
-  tar -xzf "$probe/symbols.tgz" --strip-components=1 -C "$symbols"
-  python3 compat/ios14/expo-symbols.py "$symbols"
   "${swift[@]}" -typecheck -I "$probe" "$symbols/ios/SymbolRecords.swift" \
     "$symbols/ios/SymbolEffects.swift" "$symbols/ios/SymbolView.swift" || status=1
+  sharing="$probe/expo-sharing/ios"
+  {
+    echo 'import ExpoModulesCore'
+    sed -n '/^enum ExpoContentType:/,/^}$/p' "$sharing/SharingRecords.swift"
+    echo 'struct FailedToFetchURLContentDetailsException: Error { init(_ details: (URL, String)) {} }'
+  } > "$probe/Details.swift"
+  "${swift[@]}" -typecheck -I "$probe" "$probe/Details.swift" "$sharing/ResolveUrlContentDetails.swift" || status=1
+  cat compat/ios14/ShareHeaders.swift compat/ios14/check-sharing.swift > "$probe/Headers.swift"
+  xcrun swiftc -swift-version 5 -parse-as-library "$probe/Headers.swift" -o "$probe/check-sharing"
+  "$probe/check-sharing"
 fi
 exit "$status"

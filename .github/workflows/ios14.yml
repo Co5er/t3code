@@ -130,6 +130,8 @@ jobs:
         run: python3 compat/ios14/expo-video.py apps/mobile/node_modules/expo-video
       - name: Keep native symbols and tints on iOS 14
         run: python3 compat/ios14/expo-symbols.py apps/mobile/node_modules/expo-symbols
+      - name: Retain redirect-aware share metadata on iOS 14
+        run: python3 compat/ios14/expo-sharing.py apps/mobile/node_modules/expo-sharing
       - name: Resolve native dependencies
         run: |
           cd "$APP_ROOT/ios"
@@ -140,6 +142,7 @@ jobs:
           cd "$APP_ROOT/ios"
           bash "$GITHUB_WORKSPACE/compat/ios14/build-device.sh" modules
       - name: Compile device app and verify iOS 14 binaries
+        id: device
         run: |
           set -euo pipefail
           cd "$APP_ROOT/ios"
@@ -154,6 +157,27 @@ jobs:
           mkdir Payload
           ditto "${apps[0]}" "Payload/${apps[0]}"
           ditto -c -k --keepParent Payload "$RUNNER_TEMP/Relay-modern-ios14.ipa"
+      - name: Check independent dependencies after an app compiler failure
+        if: ${{ failure() && steps.device.outcome == 'failure' }}
+        run: |
+          cd "$APP_ROOT/ios"
+          ruby "$GITHUB_WORKSPACE/compat/ios14/check-pods.rb" --probes > "$RUNNER_TEMP/probes.txt"
+          test -s "$RUNNER_TEMP/probes.txt"
+          while read -r name; do
+            [[ "$SECONDS" -lt 1200 ]] || { echo "Probe time limit reached"; break; }
+            products="$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos"
+            if [[ -s "$products/$name/lib$name.a" ]]; then
+              echo "$name already built"
+              continue
+            fi
+            summary="$RUNNER_TEMP/Probe$name.summary"
+            if bash "$GITHUB_WORKSPACE/compat/ios14/build-device.sh" "Probe$name" > "$summary" 2>&1; then
+              echo "$name passed"
+            else
+              echo "$name failed"
+              grep -m 3 'error:' "$summary" || tail -n 3 "$summary"
+            fi
+          done < "$RUNNER_TEMP/probes.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: relay-modern-ios14
@@ -167,6 +191,7 @@ jobs:
           path: |
             ${{ runner.temp }}/modules.log
             ${{ runner.temp }}/app.log
+            ${{ runner.temp }}/Probe*.summary
             ${{ runner.temp }}/unchecked-app.zip
           if-no-files-found: ignore
           retention-days: 3

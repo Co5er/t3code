@@ -8,6 +8,7 @@ test -d "$app.xcworkspace"
 case "${1:?expected modules or app}" in
   modules) scheme=RelayNativeChecks ;;
   app) scheme="$app" ;;
+  ProbeExpo*|ProbeEX*|ProbeRN*) scheme="$1" ;;
   *) exit 2 ;;
 esac
 # Capture xcodebuild's own status and complete output before formatting it.

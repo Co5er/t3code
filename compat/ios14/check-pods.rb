@@ -4,6 +4,25 @@
 require "xcodeproj"
 
 pods = Xcodeproj::Project.open("Pods/Pods.xcodeproj")
+if ARGV == ["--probes"]
+  # Xcode normally stops reporting independent failures after the first pod.
+  # Check the largest Apple API surfaces first, using the same build products.
+  priority = %w[ExpoSharing ExpoUI ExpoFileSystem ExpoAudio ExpoImage ExpoCamera
+                ExpoBlur ExpoGlassEffect ExpoNotifications ExpoImagePicker ExpoWidgets
+                ExpoDocumentPicker ExpoWebBrowser ExpoCrypto ExpoSQLite]
+  candidates = pods.targets.select do |target|
+    target.name.match?(/\A(?:Expo|EX|RN)[A-Za-z0-9]+\z/) &&
+      target.respond_to?(:product_type) && target.product_type == "com.apple.product-type.library.static"
+  end
+  candidates.sort_by { |t| [priority.index(t.name) || priority.length, t.name] }.each do |target|
+    scheme = Xcodeproj::XCScheme.new
+    scheme.add_build_target(target)
+    scheme.save_as(pods.path, "Probe#{target.name}")
+    puts target.name
+  end
+  exit
+end
+
 native = Xcodeproj::XCScheme.new
 targets = %w[T3TerminalNative T3PreviewTunnel T3NativeControls T3ComposerEditor T3ReviewDiffNative ExpoVideo]
 targets.each do |name|
