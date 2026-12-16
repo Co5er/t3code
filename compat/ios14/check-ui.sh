@@ -23,7 +23,10 @@ find "$ios" "$probe/widgets/ios" -name '*.swift' -print0 | xargs -0 "${swift[@]}
   -emit-module-path "$probe/ExpoModulesCore.swiftmodule"
 {
   echo 'import ExpoModulesCore'
-  echo 'enum ViewModifierRegistry { static var widgetKit: WidgetKitModifiers? }'
+  echo 'public enum ViewModifierRegistry {'
+  echo '  public static var widgetKit: WidgetKitModifiers?'
+  echo '  public static func register<M: ViewModifier>(_ name: String, builder: @escaping (Dict, AppContext, EventDispatcher) throws -> M) {}'
+  echo '}'
   sed -n '/^internal enum VerticalEdgeOptions:/,/^}/p' "$ios/Modifiers/ViewModifierRegistry.swift"
 } > "$probe/Registry.swift"
 
@@ -38,7 +41,29 @@ sources=(
   "$ios"/Modifiers/{KeyboardType,LabelStyle,MenuOrder,OnGeometryChange,OnSubmit,Refreshable,ScrollIndicators,Searchable,SubmitLabel,SwipeActions}Modifier.swift
   "$ios"/Modifiers/{TextContentType,TextInputAutocapitalization,ToggleStyle}Modifier.swift
 )
-"${swift[@]}" -I "$probe" -module-name ExpoUI -typecheck -whole-module-optimization "${sources[@]}"
+"${swift[@]}" -I "$probe" -module-name ExpoUI -whole-module-optimization \
+  -emit-module -emit-module-path "$probe/ExpoUI.swiftmodule" "${sources[@]}"
+
+# Exercise WidgetKit and ActivityKit at their actual system versions. Only the
+# JS renderer and module DSL need the full React Native application to link.
+widgets="$probe/widgets/ios"
+{
+  echo 'import Foundation'
+  sed -n '/^let pushNotificationsEnabledKey/,/^public final class WidgetsModule/{ /^public final class/d; p; }' "$widgets/WidgetsModule.swift"
+  cat <<'SWIFT'
+import SwiftUI
+struct WidgetsDynamicView: View {
+  init(name: String, kind: WidgetsKind, node: [String: Any], entryIndex: Int? = nil, environmentString: String? = nil) {}
+  var body: some View { EmptyView() }
+}
+SWIFT
+} > "$probe/WidgetBridge.swift"
+{ echo 'import Foundation'; cat "$widgets"/Widgets{Storage,Events}.swift; } > "$probe/WidgetStorage.swift"
+"${swift[@]}" -I "$probe" -module-name ExpoWidgets -typecheck -whole-module-optimization \
+  "$probe/WidgetBridge.swift" "$widgets"/{LiveActivity,LiveActivityFactory,WidgetObject,WidgetsRecords,WidgetsContext,WidgetsExceptions}.swift \
+  "$widgets"/Widgets/{AppIntent,EntryView,TimelineEntry,TimelineProvider,Type,Utils,WidgetsJSRuntime,WidgetsLayoutRegistry,WidgetModifiers}.swift \
+  "$widgets"/Widgets/{Buttons,RedBoxView,WidgetLiveActivity,LiveActivityBanner}.swift \
+  "$probe/WidgetStorage.swift"
 
 # Run the production algorithms on the host without any mocked UIKit methods.
 {

@@ -9,6 +9,7 @@ public protocol Enumerable {}
 public protocol Record { init() }
 public extension Record {
   init(from params: Dict, appContext: AppContext) throws { self.init() }
+  func toDictionary() -> Dict { [:] }
 }
 @propertyWrapper public struct Field<Value> {
   public var wrappedValue: Value { get { fatalError() } set {} }
@@ -16,7 +17,21 @@ public extension Record {
   public init(wrappedValue: Value) {}
 }
 public struct Either<A, B> { public func get<T>() -> T? { nil } }
-public class AppContext {}
+public class AppContext { public init() {} }
+open class SharedObject {
+  public init() {}
+  public var appContext: AppContext?
+  public func emit(event: String, payload: Dict) {}
+  open func sharedObjectWillRelease() {}
+}
+open class Exception: Error, @unchecked Sendable {
+  public init() {}
+  open var reason: String { "" }
+}
+open class GenericException<T>: Exception, @unchecked Sendable {
+  public let param: T
+  public init(_ param: T) { self.param = param }
+}
 public struct Logger {
   public func warn(_ message: String) {}
 }
