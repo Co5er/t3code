@@ -12,7 +12,13 @@ sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 swift=(xcrun --sdk iphoneos swiftc -swift-version 5 -sdk "$sdk" -target arm64-apple-ios14.0)
 # Supply just the Expo view base and event sink, never a UIKit or Ghostty substitute.
 cat > "$probe/ExpoProbe.swift" <<'SWIFT'
-import UIKit
+@_exported import UIKit
+public protocol Record {}
+public protocol Enumerable {}
+@propertyWrapper public struct Field<Value> {
+  public var wrappedValue: Value
+  public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+}
 public final class AppContext {}
 public protocol ExpoAppDelegateSubscriber: AnyObject {}
 public struct Promise {
@@ -50,5 +56,14 @@ if [[ "${1:-}" == "--controls" ]]; then
     views+=("$source")
   done
   "${swift[@]}" -typecheck -whole-module-optimization -I "$probe" "${views[@]}" || status=1
+  symbols="$probe/expo-symbols"
+  mkdir "$symbols"
+  digest="$(awk '/^  expo-symbols@58[.]0[.]5:$/ {getline; sub(/}$/, "", $3); print $3; exit}' pnpm-lock.yaml)"
+  curl -fsSL --retry 3 https://registry.npmjs.org/expo-symbols/-/expo-symbols-58.0.5.tgz -o "$probe/symbols.tgz"
+  test "sha512-$(openssl dgst -sha512 -binary "$probe/symbols.tgz" | openssl base64 -A)" = "$digest"
+  tar -xzf "$probe/symbols.tgz" --strip-components=1 -C "$symbols"
+  python3 compat/ios14/expo-symbols.py "$symbols"
+  "${swift[@]}" -typecheck -I "$probe" "$symbols/ios/SymbolRecords.swift" \
+    "$symbols/ios/SymbolEffects.swift" "$symbols/ios/SymbolView.swift" || status=1
 fi
 exit "$status"

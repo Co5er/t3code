@@ -128,6 +128,8 @@ jobs:
           ruby compat/ios14/expo-core.rb "$core"
       - name: Backport AVFoundation loading and playback for Expo Video
         run: python3 compat/ios14/expo-video.py apps/mobile/node_modules/expo-video
+      - name: Keep native symbols and tints on iOS 14
+        run: python3 compat/ios14/expo-symbols.py apps/mobile/node_modules/expo-symbols
       - name: Resolve native dependencies
         run: |
           cd "$APP_ROOT/ios"
