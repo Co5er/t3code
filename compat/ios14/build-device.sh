@@ -10,10 +10,16 @@ case "${1:?expected modules or app}" in
   app) scheme="$app" ;;
   *) exit 2 ;;
 esac
+# Capture xcodebuild's own status and complete output before formatting it.
+# A closed log reader must never break the build or shadow a compiler error.
+log="$RUNNER_TEMP/$1.log"
+status=0
 xcodebuild -workspace "$app.xcworkspace" -scheme "$scheme" \
   -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath "$RUNNER_TEMP/Derived" -jobs 4 \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= \
   IPHONEOS_DEPLOYMENT_TARGET=14.0 COMPILER_INDEX_STORE_ENABLE=NO \
-  build 2>&1 | tee -a "$RUNNER_TEMP/build.log" | \
-  awk '/error:|fatal error:|BUILD (FAILED|SUCCEEDED)|^=== BUILD TARGET|Built target hermes(vm|c)$|^Libtool .*\/(T3[^/]+|ExpoVideo)\/lib/ {print; fflush()}'
+  build > "$log" 2>&1 || status=$?
+LC_ALL=C grep -E 'error:|BUILD (FAILED|SUCCEEDED)|^Libtool .*/lib(T3[[:alnum:]]+|ExpoVideo)[.]a ' "$log" || true
+if [[ "$status" != 0 ]]; then tail -n 15 "$log" || true; fi
+exit "$status"

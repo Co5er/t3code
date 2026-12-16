@@ -71,7 +71,7 @@ jobs:
   build:
     needs: [terminal, sdk]
     if: ${{ success() && !contains(github.event.head_commit.message, '[ios14-native]') && !contains(github.event.head_commit.message, '[ios14-sdk]') }}
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 155
     env:
       CI: "1"
@@ -163,7 +163,8 @@ jobs:
         with:
           name: modern-compiler-log
           path: |
-            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/modules.log
+            ${{ runner.temp }}/app.log
             ${{ runner.temp }}/unchecked-app.zip
           if-no-files-found: ignore
           retention-days: 3
