@@ -90,6 +90,7 @@ import {
   layoutThreadListV2RowMenuActions,
   threadListV2RowAccessibilityLabel,
   type ThreadListV2Status,
+  type ThreadListV2ProjectListItem,
 } from "./threadListV2";
 import { QueuedMessageIcon } from "./queued-message-icon";
 import { shouldRecedeThreadRow } from "./thread-row-emphasis";
@@ -232,6 +233,63 @@ const LEGACY_MENU_ACTIONS: MenuAction[] = [
     attributes: { destructive: true },
   },
 ];
+
+export function ThreadListV2ProjectHeader(props: {
+  readonly item: ThreadListV2ProjectListItem;
+  readonly sidebar: boolean;
+  readonly onToggle: (key: string) => void;
+}) {
+  const { item, sidebar } = props;
+  const { project, title, expanded, hiddenCount } = item;
+  const gt = useGT();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded, disabled: item.disabled }}
+      accessibilityLabel={
+        hiddenCount ? gt("{label} ({count})", { label: title, count: hiddenCount }) : title
+      }
+      disabled={item.disabled}
+      onPress={() => props.onToggle(item.scopeKey)}
+      className={cn("min-h-[44px] flex-row items-center gap-2.5 py-2", sidebar ? "px-3" : "px-5")}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <ProjectFavicon
+        environmentId={project.environmentId}
+        projectIcon={project.projectIcon}
+        faviconPath={project.faviconPath}
+        workspaceRoot={project.workspaceRoot}
+        projectTitle={project.title}
+        size={18}
+      />
+      <Text
+        className={cn(
+          "min-w-0 flex-1 text-base font-t3-medium",
+          sidebar ? "text-drawer-foreground" : "text-foreground",
+        )}
+        numberOfLines={1}
+      >
+        {title}
+      </Text>
+      {hiddenCount > 0 ? (
+        <Text
+          className={cn(
+            "text-xs tabular-nums",
+            sidebar ? "text-drawer-foreground-muted" : "text-foreground-muted",
+          )}
+        >
+          {hiddenCount}
+        </Text>
+      ) : null}
+      <SymbolView
+        name={expanded ? "chevron.down" : "chevron.right"}
+        size={11}
+        tintColorClassName={sidebar ? "accent-drawer-foreground-muted" : "accent-foreground-muted"}
+        type="monochrome"
+      />
+    </Pressable>
+  );
+}
 
 function ThreadListV2Section(props: {
   readonly label: string;
@@ -746,6 +804,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
 });
 
 export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
+  readonly inProjectFolder?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly variant: "card" | "slim";
   readonly hasQueuedMessages?: boolean;
@@ -1379,11 +1438,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ? primaryAction.swipeHint
       : primaryAction.swipeSnoozeHint;
 
-  const titleTextInset = props.project ? projectIconSize + 8 : 0;
+  const showProjectIcon = props.project && !props.inProjectFolder;
+  const titleTextInset = showProjectIcon ? projectIconSize + 8 : 0;
   const cardContent = (
     <>
       <View className="flex-row items-start gap-2">
-        {props.project ? (
+        {props.project && showProjectIcon ? (
           <View className="justify-center" style={{ height: titleLineHeight }}>
             <ProjectFavicon
               environmentId={thread.environmentId}
@@ -1670,9 +1730,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         style={rowAppearance.cardStyle}
       >
         {sidebarPane ? (
-          fadedCardContent
+          props.inProjectFolder ? (
+            <View className="pl-7">{fadedCardContent}</View>
+          ) : (
+            fadedCardContent
+          )
         ) : (
-          <View>
+          <View className={props.inProjectFolder ? "pl-7" : undefined}>
             <View className={THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME}>{fadedCardContent}</View>
             {THREAD_LIST_V2_ROW_DIVIDERS && props.showTrailingDivider !== false ? (
               <View className="ml-5 h-px bg-border-subtle" />

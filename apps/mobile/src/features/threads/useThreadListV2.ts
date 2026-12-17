@@ -4,6 +4,11 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import { keepMarked } from "../../i18n/messages";
 import { scopedProjectKey } from "../../lib/scopedEntities";
+import {
+  sortHomeProjectScopes,
+  type HomeProjectScope,
+  type HomeProjectSortOrder,
+} from "../home/homeThreadList";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import {
@@ -49,6 +54,12 @@ export function useThreadListV2(input: {
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs: LayoutInput["projectRefs"];
+  readonly projectFolders?: {
+    readonly scopes: readonly HomeProjectScope[];
+    readonly selected: HomeProjectScope | null;
+    readonly collapsedKeys: readonly string[];
+    readonly sortOrder: HomeProjectSortOrder;
+  } | null;
   readonly searchQuery: string;
   /** Threads that match the search by content, keyed like `threadSearchMatchKey`. */
   readonly searchMatches: ReadonlyMap<string, unknown>;
@@ -67,7 +78,29 @@ export function useThreadListV2(input: {
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
 }) {
-  const { threads, workingShelfEnabled } = input;
+  const { threads } = input;
+  const folders = input.searchQuery.trim() ? null : input.projectFolders;
+  const workingShelfEnabled = !folders && input.workingShelfEnabled;
+  const sortActiveBySend = folders != null;
+  const folderScopes = folders?.scopes;
+  const selectedFolder = folders?.selected;
+  const folderOrder = folders?.sortOrder;
+  const collapsedKeys = folders?.collapsedKeys;
+  const orderedFolders = useMemo(() => {
+    if (!folderScopes || !folderOrder) return null;
+    if (selectedFolder) return [selectedFolder];
+    const sorted = sortHomeProjectScopes({
+      scopes: folderScopes,
+      threads,
+      pendingTasks: [],
+      projectSortOrder: folderOrder,
+    });
+    return [
+      ...sorted.filter((scope) => scope.pinned && !scope.archived),
+      ...sorted.filter((scope) => !scope.pinned && !scope.archived),
+      ...sorted.filter((scope) => scope.archived),
+    ];
+  }, [folderScopes, selectedFolder, folderOrder, threads]);
   const layoutTime = useMemo(
     () => threadListV2LayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
     [threads, input.now, input.searchQuery],
@@ -102,7 +135,7 @@ export function useThreadListV2(input: {
       });
     return new Map([
       ...sectionAvailability("pinned"),
-      ...(workingShelfEnabled ? [] : sectionAvailability("active")),
+      ...(workingShelfEnabled || sortActiveBySend ? [] : sectionAvailability("active")),
     ]);
   }, [
     threads,
@@ -114,6 +147,7 @@ export function useThreadListV2(input: {
     input.snoozeEnvironmentIds,
     input.queuedThreadKeys,
     workingShelfEnabled,
+    sortActiveBySend,
   ]);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const scopes = useMemo(
@@ -147,6 +181,7 @@ export function useThreadListV2(input: {
         settledLimit: input.settledLimit,
         now: layoutTime,
         workingShelfEnabled,
+        sortActiveBySend,
         workingShelfExpanded: input.workingShelfExpanded,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
@@ -179,6 +214,7 @@ export function useThreadListV2(input: {
       input.settledLimit,
       layoutTime,
       workingShelfEnabled,
+      sortActiveBySend,
       input.workingShelfExpanded,
       inbox.returnedAt,
       inbox.isWorking,
@@ -214,6 +250,10 @@ export function useThreadListV2(input: {
     () =>
       buildThreadListV2ListItems({
         items: layout.items,
+        projectFolders:
+          orderedFolders && collapsedKeys
+            ? { scopes: orderedFolders, collapsedKeys, selectedThreadKey: input.selectedThreadKey }
+            : null,
         pendingTasks,
         workingCount: layout.workingCount,
         workingShelfExpanded: input.workingShelfExpanded,
@@ -234,6 +274,9 @@ export function useThreadListV2(input: {
     [
       layout,
       pendingTasks,
+      orderedFolders,
+      collapsedKeys,
+      input.selectedThreadKey,
       input.workingShelfExpanded,
       input.snoozedShelfExpanded,
       input.settledShelfExpanded,

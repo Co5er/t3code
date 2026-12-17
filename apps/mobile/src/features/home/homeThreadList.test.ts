@@ -7,7 +7,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { buildHomeProjectScopes, findHomeProjectScope } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
-import { buildThreadListV2Items } from "../threads/threadListV2";
+import {
+  buildThreadListV2Items,
+  buildThreadListV2ListItems,
+  threadListV2ListItemsAreEqual,
+} from "../threads/threadListV2";
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
@@ -45,6 +49,56 @@ function makeThread(
 }
 
 describe("home project scopes", () => {
+  it("folds active threads by scoped project, keeping the selection, pins and settled shelf", () => {
+    const local = EnvironmentId.make("local");
+    const remote = EnvironmentId.make("remote");
+    const projectId = ProjectId.make("shared-id");
+    const projects = [local, remote].map((environmentId) =>
+      makeProject({ environmentId, id: projectId, title: environmentId }),
+    );
+    const scopes = buildHomeProjectScopes({
+      projects,
+      environmentId: null,
+      projectGroupingMode: "separate",
+    });
+    const now = "2026-06-01T00:00:00.000Z";
+    const thread = (environmentId: EnvironmentProject["environmentId"], title: string) =>
+      makeThread({ environmentId, projectId, id: ThreadId.make(title), title });
+    const layout = buildThreadListV2Items({
+      threads: [
+        thread(local, "current"),
+        thread(local, "hidden"),
+        thread(remote, "other"),
+        { ...thread(local, "pin"), pinnedAt: now },
+        { ...thread(remote, "done"), settledOverride: "settled" },
+      ],
+      environmentId: null,
+      now,
+      searchQuery: "",
+    });
+    const localScope = scopes.find((scope) => scope.representative.environmentId === local)!;
+    const rows = (collapsedKeys: readonly string[] | null) =>
+      buildThreadListV2ListItems({
+        ...layout,
+        pendingTasks: [],
+        projectFolders: collapsedKeys && {
+          scopes,
+          collapsedKeys,
+          selectedThreadKey: "local:current",
+        },
+      });
+    const folded = rows([localScope.key]);
+    expect(
+      folded.map((row) => (row.type === "v2-thread" ? row.item.thread.title : row.type)),
+    ).toEqual(["pin", "v2-project", "current", "v2-project", "other", "v2-settled-shelf", "done"]);
+    expect(folded[1]).toMatchObject({ title: "local", hiddenCount: 1, expanded: false });
+    expect(folded[2]).toMatchObject({ inProjectFolder: true, showTrailingDivider: false });
+    const expanded = rows([]);
+    expect(expanded).toHaveLength(folded.length + 1);
+    expect(threadListV2ListItemsAreEqual(folded[1]!, expanded[1]!)).toBe(false);
+    expect(rows(null).some((row) => row.type === "v2-project")).toBe(false);
+  });
+
   it("filters threads across both scratch hosts while retaining the selected environment boundary", () => {
     const localEnvironmentId = EnvironmentId.make("local");
     const remoteEnvironmentId = EnvironmentId.make("remote");
