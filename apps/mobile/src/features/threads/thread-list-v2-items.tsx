@@ -41,6 +41,8 @@ import { msg, T, useGT, useMessages } from "gt-react-native";
 import { memo, useCallback, useMemo, useState, type ComponentProps } from "react";
 import { Platform, Pressable, Text as RNText, useWindowDimensions, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
+import Animated, { useAnimatedStyle, withTiming } from "react-native-reanimated";
+import { PROJECT_FOLDER_MOTION } from "./threadListAnimations";
 
 import type { ThreadListProvider } from "../../state/thread-list-environments";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
@@ -234,6 +236,22 @@ const LEGACY_MENU_ACTIONS: MenuAction[] = [
   },
 ];
 
+function ProjectDisclosure({ expanded, sidebar }: { expanded: boolean; sidebar: boolean }) {
+  const style = useAnimatedStyle(() => ({
+    transform: [{ rotate: withTiming(expanded ? "90deg" : "0deg", PROJECT_FOLDER_MOTION) }],
+  }));
+  return (
+    <Animated.View style={style}>
+      <SymbolView
+        name="chevron.right"
+        size={11}
+        tintColorClassName={sidebar ? "accent-drawer-foreground-muted" : "accent-foreground-muted"}
+        type="monochrome"
+      />
+    </Animated.View>
+  );
+}
+
 export function ThreadListV2ProjectHeader(props: {
   readonly item: ThreadListV2ProjectListItem;
   readonly sidebar: boolean;
@@ -281,12 +299,8 @@ export function ThreadListV2ProjectHeader(props: {
           {hiddenCount}
         </Text>
       ) : null}
-      <SymbolView
-        name={expanded ? "chevron.down" : "chevron.right"}
-        size={11}
-        tintColorClassName={sidebar ? "accent-drawer-foreground-muted" : "accent-foreground-muted"}
-        type="monochrome"
-      />
+      {/* Recycled headers must not animate from a different project's state. */}
+      <ProjectDisclosure key={item.scopeKey} expanded={expanded} sidebar={sidebar} />
     </Pressable>
   );
 }

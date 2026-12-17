@@ -14,7 +14,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import type { ColorValue } from "react-native";
+import { Platform, type ColorValue } from "react-native";
 import type { HeaderBarButtonSearchBarPlacementItem } from "react-native-screens";
 import { NativeWorkspaceTabActivityContext } from "./v5-workspace-context";
 import { NativeStackScreenOptions, useScreenOptionsWriter } from "./StackHeader";
@@ -48,6 +48,14 @@ type NativeStackOptionsWithToolbar = NativeStackNavigationOptions & {
 };
 
 function iconFromProp(icon: unknown): NativeStackHeaderIcon | undefined {
+  // Without a resolvable image UIKit falls back to the full menu title in the bar.
+  if (
+    icon === "line.3.horizontal.decrease" &&
+    Platform.OS === "ios" &&
+    Number.parseInt(String(Platform.Version), 10) === 14
+  ) {
+    return { type: "sfSymbol", name: "line.3.horizontal.decrease.circle" };
+  }
   if (typeof icon === "string") return { type: "sfSymbol", name: icon as never };
   if (
     typeof icon === "object" &&

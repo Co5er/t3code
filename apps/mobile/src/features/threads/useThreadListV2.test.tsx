@@ -184,6 +184,29 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     { expanded: false, hiddenCount: 75 },
     { expanded: false, hiddenCount: 75 },
   ]);
+  const open = {
+    ...folded,
+    projectFolders: { ...folded.projectFolders, collapsedKeys: [] },
+  };
+  const oneOpen = {
+    ...folded,
+    projectFolders: { ...folded.projectFolders, collapsedKeys: [scopes[1]!.key] },
+  };
+  await act(async () => root.render(<Probe input={open} tab="chats" />));
+  const allRows = seen.at(-1)!.items;
+  expect(allRows.filter((row) => row.type === "v2-thread" && row.inProjectFolder)).toHaveLength(
+    150,
+  );
+  await act(async () => root.render(<Probe input={oneOpen} tab="chats" />));
+  const visible = seen.at(-1)!.items;
+  expect(visible.filter((row) => row.type === "v2-thread" && row.inProjectFolder)).toHaveLength(75);
+  // Toggling one folder should not recreate the other folder's cards or the settled shelf.
+  const byKey = new Map(allRows.map((row) => [row.key, row]));
+  for (const row of visible) {
+    if (row.type !== "v2-project" || row.expanded) expect(row).toBe(byKey.get(row.key));
+  }
+  await act(async () => root.render(<Probe input={open} tab="chats" />));
+  expect(seen.at(-1)!.items).toBe(allRows);
   await act(async () =>
     root.render(<Probe input={{ ...folded, searchQuery: "Updated title" }} tab="chats" />),
   );

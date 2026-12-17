@@ -352,7 +352,7 @@ export function PullRequestsScreen(
                       query: view.query.trim(),
                     });
                     void listRef.current?.scrollToOffset({
-                      offset: Platform.OS === "ios" ? -insets.top : 0,
+                      offset: -contentTopInset,
                       animated: false,
                     });
                   }}

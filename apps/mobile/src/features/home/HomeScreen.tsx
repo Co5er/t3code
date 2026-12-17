@@ -9,7 +9,7 @@ import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSi
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import { THREAD_LIST_ROW_LAYOUT } from "../threads/threadListAnimations";
+import { PROJECT_FOLDER_LAYOUT, THREAD_LIST_ROW_LAYOUT } from "../threads/threadListAnimations";
 import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
@@ -792,7 +792,9 @@ export function HomeScreen(props: HomeScreenProps) {
           <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
             <GestureDetector gesture={homeScrollGesture}>
               <AnimatedLegendList
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                itemLayoutAnimation={
+                  projectFoldersEnabled ? PROJECT_FOLDER_LAYOUT : THREAD_LIST_ROW_LAYOUT
+                }
                 ref={listRef}
                 onLoad={() => {
                   settleLaunchSplashHomeRows();
@@ -808,7 +810,8 @@ export function HomeScreen(props: HomeScreenProps) {
                 getItemType={(item) => item.type}
                 itemsAreEqual={threadListV2ListItemsAreEqual}
                 estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
-                drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
+                // Match the sidebar's overscan when a tap can mount an entire project at once.
+                drawDistance={projectFoldersEnabled ? 500 : THREAD_LIST_V2_DRAW_DISTANCE}
                 recycleItems
                 extraData={v2ExtraData}
                 ListHeaderComponent={v2ListHeader}

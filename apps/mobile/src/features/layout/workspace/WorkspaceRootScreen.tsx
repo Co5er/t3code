@@ -10,7 +10,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { use } from "react";
 import { View, useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
-import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
 import { HeaderItemsWidthContext } from "../../../native/header-items-width";
@@ -37,6 +37,7 @@ import {
   useWorkspaceTabs,
 } from "./WorkspaceTabsContext";
 import { WorkspaceToolbar } from "./WorkspaceToolbar";
+import { WorkspaceTabBody } from "./WorkspaceTabBody";
 import {
   WORKSPACE_DOCK,
   workspaceDockBottomClearance,
@@ -174,7 +175,10 @@ function WorkspaceRootContent() {
                 : undefined,
           }}
         />
-        <SafeAreaInsetsContext value={compactTabs ? { ...insets, bottom: 0 } : insets}>
+        <WorkspaceTabBody
+          tab={settingsOpen ? "settings" : state.selectedTab}
+          insets={compactTabs ? { ...insets, bottom: 0 } : insets}
+        >
           {/* Usage draws its own header, and skips its body itself. */}
           {headerOnly && (settingsOpen || state.selectedTab !== "usage") ? null : settingsOpen ? (
             <WorkspaceSettingsList />
@@ -189,7 +193,7 @@ function WorkspaceRootContent() {
           ) : (
             <WorkspaceExtraTab tab={state.selectedTab} />
           )}
-        </SafeAreaInsetsContext>
+        </WorkspaceTabBody>
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (
           <WorkspaceTabDock placement="column" />
         ) : null}

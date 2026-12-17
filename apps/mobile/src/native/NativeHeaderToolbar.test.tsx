@@ -4,6 +4,9 @@ import { act, createContext, startTransition, Suspense, type ReactElement } from
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
+const platform = vi.hoisted(() => ({ OS: "ios", Version: "14.7.1" }));
+vi.mock("react-native", () => ({ Platform: platform }));
+
 type HeaderOptions = {
   unstable_headerLeftItems?: () => NativeStackHeaderItem[];
   unstable_headerRightItems?: () => NativeStackHeaderItem[];
@@ -105,6 +108,38 @@ afterEach(() => {
   harness.setOptionsCalls = 0;
   vi.unstubAllGlobals();
 });
+
+it.each([
+  ["14.7.1", "line.3.horizontal.decrease", "line.3.horizontal.decrease.circle"],
+  ["14.7.1", "line.3.horizontal.decrease.circle.fill", "line.3.horizontal.decrease.circle.fill"],
+  ["18.0", "line.3.horizontal.decrease", "line.3.horizontal.decrease"],
+] as const)(
+  "keeps the filter menu compact and labelled on iOS %s (%s)",
+  (version, icon, expected) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    platform.Version = version;
+    root = createRoot(document.createElement("div"));
+    act(() =>
+      root!.render(
+        <NativeHeaderToolbar placement="right">
+          <NativeHeaderToolbar.Menu
+            title="Filter environments"
+            accessibilityLabel="Filter environments"
+            icon={icon}
+          >
+            <NativeHeaderToolbar.MenuAction onPress={() => {}}>All</NativeHeaderToolbar.MenuAction>
+          </NativeHeaderToolbar.Menu>
+        </NativeHeaderToolbar>,
+      ),
+    );
+    expect(harness.renderedItems[0]).toMatchObject({
+      type: "menu",
+      icon: { type: "sfSymbol", name: expected },
+      accessibilityLabel: "Filter environments",
+      menu: { title: "Filter environments" },
+    });
+  },
+);
 
 it("does not configure a native screen from an embedded pane", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

@@ -10,6 +10,7 @@ import { makeThreadShellFixture } from "../../test-fixtures";
 import {
   buildThreadListV2Items,
   buildThreadListV2ListItems,
+  foldThreadListProjects,
   threadListV2ListItemsAreEqual,
 } from "../threads/threadListV2";
 
@@ -77,26 +78,17 @@ describe("home project scopes", () => {
       searchQuery: "",
     });
     const localScope = scopes.find((scope) => scope.representative.environmentId === local)!;
-    const rows = (collapsedKeys: readonly string[] | null) =>
-      buildThreadListV2ListItems({
-        ...layout,
-        pendingTasks: [],
-        projectFolders: collapsedKeys && {
-          scopes,
-          collapsedKeys,
-          selectedThreadKey: "local:current",
-        },
-      });
-    const folded = rows([localScope.key]);
+    const input = { ...layout, pendingTasks: [] };
+    const expanded = buildThreadListV2ListItems({ ...input, projectScopes: scopes });
+    const folded = foldThreadListProjects(expanded, [localScope.key], "local:current");
     expect(
       folded.map((row) => (row.type === "v2-thread" ? row.item.thread.title : row.type)),
     ).toEqual(["pin", "v2-project", "current", "v2-project", "other", "v2-settled-shelf", "done"]);
     expect(folded[1]).toMatchObject({ title: "local", hiddenCount: 1, expanded: false });
     expect(folded[2]).toMatchObject({ inProjectFolder: true, showTrailingDivider: false });
-    const expanded = rows([]);
     expect(expanded).toHaveLength(folded.length + 1);
     expect(threadListV2ListItemsAreEqual(folded[1]!, expanded[1]!)).toBe(false);
-    expect(rows(null).some((row) => row.type === "v2-project")).toBe(false);
+    expect(buildThreadListV2ListItems(input).some((row) => row.type === "v2-project")).toBe(false);
   });
 
   it("filters threads across both scratch hosts while retaining the selected environment boundary", () => {

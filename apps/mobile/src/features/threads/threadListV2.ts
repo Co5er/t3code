@@ -605,23 +605,14 @@ function resolveThreadListV2ItemTimeLabel(
   );
 }
 
-interface ThreadListProjectFolders {
-  readonly scopes: readonly HomeProjectScope[];
-  readonly collapsedKeys: readonly string[];
-  readonly selectedThreadKey: string | null;
-}
-
 function groupActiveRows(
   rows: readonly ThreadListV2ThreadListItem[],
-  folders: ThreadListProjectFolders,
+  scopes: readonly HomeProjectScope[],
   disabled: boolean,
 ): ThreadListV2ListItem[] {
-  const collapsed = new Set(folders.collapsedKeys);
-  const groups = folders.scopes.map((scope) => ({
+  const groups = scopes.map((scope) => ({
     scope,
-    expanded: !collapsed.has(scope.key),
-    visible: [] as ThreadListV2ThreadListItem[],
-    hiddenCount: 0,
+    children: [] as ThreadListV2ThreadListItem[],
   }));
   const byProject = new Map<string, (typeof groups)[number]>();
   for (const group of groups) {
@@ -636,35 +627,70 @@ function groupActiveRows(
     // A thread can arrive before its project during reconnection.
     if (pinned || !group) {
       result.push(row);
-    } else if (
-      group.expanded ||
-      scopedThreadKey(thread.environmentId, thread.id) === folders.selectedThreadKey
-    ) {
-      group.visible.push({ ...row, inProjectFolder: true });
     } else {
-      group.hiddenCount++;
+      group.children.push({ ...row, inProjectFolder: true });
     }
   }
-  for (const { scope, expanded, visible, hiddenCount } of groups) {
-    if (!visible.length && !hiddenCount && (!scope.pinned || scope.archived)) continue;
+  for (const { scope, children } of groups) {
+    if (!children.length && (!scope.pinned || scope.archived)) continue;
     result.push({
       type: "v2-project",
       key: `v2-project:${scope.key}`,
       scopeKey: scope.key,
       title: scope.title,
       project: scope.representative,
-      expanded,
+      expanded: true,
       disabled,
-      hiddenCount,
+      hiddenCount: 0,
     });
-    for (const row of visible) result.push(row);
+    for (const row of children) result.push(row);
+  }
+  return result;
+}
+
+/** Fold an already formatted list. Reuse every unaffected row, including the other shelves. */
+export function foldThreadListProjects(
+  rows: ThreadListV2ListItem[],
+  collapsedKeys: readonly string[] | undefined,
+  selectedThreadKey: string | null,
+): ThreadListV2ListItem[] {
+  if (!collapsedKeys?.length) return rows;
+  const collapsed = new Set(collapsedKeys);
+  const result: ThreadListV2ListItem[] = [];
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index]!;
+    if (row.type !== "v2-project" || !collapsed.has(row.scopeKey)) {
+      result.push(row);
+      continue;
+    }
+    let selected: ThreadListV2ThreadListItem | undefined;
+    let hiddenCount = 0;
+    for (;;) {
+      const child = rows[index + 1];
+      if (child?.type !== "v2-thread" || !child.inProjectFolder) break;
+      index++;
+      const { thread } = child.item;
+      if (
+        selectedThreadKey !== null &&
+        scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey
+      ) {
+        selected = child;
+      } else {
+        hiddenCount++;
+      }
+    }
+    result.push({ ...row, expanded: false, hiddenCount });
+    if (selected)
+      result.push(
+        selected.showTrailingDivider ? { ...selected, showTrailingDivider: false } : selected,
+      );
   }
   return result;
 }
 
 export function buildThreadListV2ListItems(input: {
   readonly items: ReadonlyArray<ThreadListV2Item>;
-  readonly projectFolders?: ThreadListProjectFolders | null;
+  readonly projectScopes?: readonly HomeProjectScope[] | null;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly workingCount?: number;
   readonly workingShelfExpanded?: boolean;
@@ -735,8 +761,8 @@ export function buildThreadListV2ListItems(input: {
   const activeRows = threadItems.slice(0, activeEnd);
   const result: ThreadListV2ListItem[] = [
     ...pendingItems,
-    ...(input.projectFolders
-      ? groupActiveRows(activeRows, input.projectFolders, shelfDisabled)
+    ...(input.projectScopes
+      ? groupActiveRows(activeRows, input.projectScopes, shelfDisabled)
       : activeRows),
   ];
   if (workingShelfHeaderIndex !== null && workingCount > 0) {

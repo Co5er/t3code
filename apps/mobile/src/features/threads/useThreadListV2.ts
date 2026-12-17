@@ -14,6 +14,7 @@ import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import {
   buildThreadListV2Items,
   buildThreadListV2ListItems,
+  foldThreadListProjects,
   getThreadListV2OrderedSection,
   threadListInboxReturns,
   threadListV2LayoutTime,
@@ -246,14 +247,11 @@ export function useThreadListV2(input: {
         (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
     );
   }, [input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
-  const items = useMemo(
+  const allRows = useMemo(
     () =>
       buildThreadListV2ListItems({
         items: layout.items,
-        projectFolders:
-          orderedFolders && collapsedKeys
-            ? { scopes: orderedFolders, collapsedKeys, selectedThreadKey: input.selectedThreadKey }
-            : null,
+        projectScopes: orderedFolders,
         pendingTasks,
         workingCount: layout.workingCount,
         workingShelfExpanded: input.workingShelfExpanded,
@@ -275,8 +273,6 @@ export function useThreadListV2(input: {
       layout,
       pendingTasks,
       orderedFolders,
-      collapsedKeys,
-      input.selectedThreadKey,
       input.workingShelfExpanded,
       input.snoozedShelfExpanded,
       input.settledShelfExpanded,
@@ -286,6 +282,10 @@ export function useThreadListV2(input: {
       moveAvailability,
       input.shelfPreferencesLoaded,
     ],
+  );
+  const items = useMemo(
+    () => foldThreadListProjects(allRows, collapsedKeys, input.selectedThreadKey),
+    [allRows, collapsedKeys, input.selectedThreadKey],
   );
   return { layout, items, contentOnlyThreadKeys, olderSettledShelf };
 }
