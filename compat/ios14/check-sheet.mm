@@ -19,12 +19,16 @@
 @interface ProbeDelegate : NSObject <UIAdaptivePresentationControllerDelegate>
 @property(nonatomic) BOOL locked;
 @property(nonatomic) NSInteger denied;
+@property(nonatomic) NSInteger dismissals;
 @property(nonatomic, copy) void (^closed)(void);
 @end
 @implementation ProbeDelegate
 - (BOOL)presentationControllerShouldDismiss:(UIPresentationController *)controller { return !self.locked; }
 - (void)presentationControllerDidAttemptToDismiss:(UIPresentationController *)controller { self.denied++; }
-- (void)presentationControllerDidDismiss:(UIPresentationController *)controller { self.closed(); }
+- (void)presentationControllerDidDismiss:(UIPresentationController *)controller {
+  self.dismissals++;
+  if (self.closed) self.closed();
+}
 @end
 
 static void panBy(RelaySheetPresentation *presentation, CGFloat change) {
@@ -38,11 +42,40 @@ static void panBy(RelaySheetPresentation *presentation, CGFloat change) {
   [presentation drag:pan];
 }
 
+static BOOL sourceReceivesTouches(UIViewController *source) {
+  UIWindow *window = source.view.window;
+  CGPoint center = CGPointMake(CGRectGetMidX(window.bounds), CGRectGetMidY(window.bounds));
+  UIView *hit = [window hitTest:center withEvent:nil];
+  return !source.presentedViewController && [hit isDescendantOfView:source.view];
+}
+
+static void exerciseCloseButton(UIViewController *source, ProbeDelegate *delegate, void (^complete)(NSString *)) {
+  UIViewController *content = [UIViewController new];
+  UINavigationController *sheet = [[UINavigationController alloc] initWithRootViewController:content];
+  RelaySheet *adapter = [RelaySheet attachTo:sheet delegate:delegate];
+  [adapter configure:@[@1] initial:0 reset:YES grabber:YES radius:16 undimmed:-1];
+  [source presentViewController:sheet animated:YES completion:^{
+    if (source.presentedViewController != sheet || !sheet.view.window) return complete(@"FAIL reopen");
+    // The stack dismisses from the presenter after React has already removed the content.
+    [content.view removeFromSuperview];
+    [source dismissViewControllerAnimated:YES completion:^{
+      if (sheet.view.window || !sourceReceivesTouches(source) || delegate.dismissals != 1) {
+        return complete(@"FAIL programmatic close or blocked presenter");
+      }
+      complete(@"PASS sheet drag, resize, fit, index, lock, dismissal, reopen, close button and hit testing");
+    }];
+  }];
+}
+
 extern "C" void exerciseRelaySheet(UIViewController *source, void (^complete)(NSString *)) {
   ProbeDelegate *delegate = [ProbeDelegate new];
   UIViewController *controller = [UIViewController new];
   controller.view.backgroundColor = UIColor.systemBackgroundColor;
   RelaySheet *adapter = [RelaySheet attachTo:controller delegate:delegate];
+  if (![adapter respondsToSelector:@selector(animationControllerForPresentedController:presentingController:sourceController:)] ||
+      ![adapter respondsToSelector:@selector(animationControllerForDismissedController:)]) {
+    return complete(@"FAIL custom sheet relies on UIKit's default transition");
+  }
   NSMutableArray<NSNumber *> *changes = [NSMutableArray array];
   adapter.onChange = ^(NSInteger index) { [changes addObject:@(index)]; };
   [adapter configure:@[@0.5, @1] initial:0 reset:YES grabber:YES radius:20 undimmed:-1];
@@ -83,8 +116,14 @@ extern "C" void exerciseRelaySheet(UIViewController *source, void (^complete)(NS
       return complete(@"FAIL locked sheet dismissal");
     }
     delegate.locked = NO;
+    __weak ProbeDelegate *weakDelegate = delegate;
     delegate.closed = ^{
-      complete(source.presentedViewController ? @"FAIL dismissal" : @"PASS sheet drag, resize, fit, index, lock and dismissal");
+      ProbeDelegate *owner = weakDelegate;
+      owner.closed = nil;
+      if (controller.view.window || !sourceReceivesTouches(source) || owner.dismissals != 1) {
+        return complete(@"FAIL gesture dismissal or blocked presenter");
+      }
+      exerciseCloseButton(source, owner, complete);
     };
     panBy(sheet, maxHeight);
   }];

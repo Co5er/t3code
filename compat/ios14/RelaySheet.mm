@@ -9,7 +9,7 @@
 @property(nonatomic, weak) UIScrollView *scroll;
 @property(nonatomic) CGFloat dragStart;
 @property(nonatomic) CGFloat dragHeight;
-@property(nonatomic) BOOL dismissing;
+@property(nonatomic) BOOL relayClosing;
 - (void)refresh;
 @end
 
@@ -21,6 +21,42 @@
 @property(nonatomic) NSInteger undimmed;
 @property(nonatomic) CGFloat radius;
 @property(nonatomic) BOOL grabber;
+@end
+
+// UIKit's default transition for a custom presentation is not a sheet animator.
+// Own completion even when a stack update unmounts the React content mid-flight.
+@interface RelaySheetTransition : NSObject <UIViewControllerAnimatedTransitioning>
+@property(nonatomic) BOOL opening;
+@end
+
+@implementation RelaySheetTransition
+- (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)context {
+  if (!context.isAnimated || UIAccessibilityIsReduceMotionEnabled()) return 0;
+  return self.opening ? 0.28 : 0.22;
+}
+
+- (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
+  UIView *view = [context viewForKey:self.opening ? UITransitionContextToViewKey : UITransitionContextFromViewKey];
+  UIView *container = context.containerView;
+  if (self.opening) {
+    UIViewController *controller = [context viewControllerForKey:UITransitionContextToViewControllerKey];
+    view.frame = controller.presentationController.frameOfPresentedViewInContainerView;
+    [container addSubview:view];
+  }
+  CGPoint visible = view.center;
+  CGPoint hidden = CGPointMake(visible.x, CGRectGetMaxY(container.bounds) + CGRectGetHeight(view.bounds) / 2);
+  if (self.opening) view.center = hidden;
+  [UIView animateWithDuration:[self transitionDuration:context] delay:0
+                      options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
+                   animations:^{ view.center = self.opening ? visible : hidden; }
+                   completion:^(BOOL finished) {
+    BOOL cancelled = context.transitionWasCancelled;
+    BOOL removed = self.opening ? cancelled : !cancelled;
+    if (removed) [view removeFromSuperview];
+    view.center = visible;
+    [context completeTransition:!cancelled];
+  }];
+}
 @end
 
 @implementation RelaySheet
@@ -46,6 +82,18 @@ static char relaySheetKey;
   controller.transitioningDelegate = sheet;
   controller.modalPresentationStyle = UIModalPresentationCustom;
   return sheet;
+}
+
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForPresentedController:(UIViewController *)presented
+                                                                  presentingController:(UIViewController *)presenting
+                                                                      sourceController:(UIViewController *)source {
+  RelaySheetTransition *transition = [RelaySheetTransition new];
+  transition.opening = YES;
+  return transition;
+}
+
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForDismissedController:(UIViewController *)dismissed {
+  return [RelaySheetTransition new];
 }
 
 - (UIPresentationController *)presentationControllerForPresentedViewController:(UIViewController *)presented
@@ -122,7 +170,7 @@ static char relaySheetKey;
 }
 
 - (void)refresh {
-  if (!self.containerView || self.dismissing) return;
+  if (!self.containerView || self.relayClosing) return;
   self.presentedView.frame = self.frameOfPresentedViewInContainerView;
   self.presentedView.layer.cornerRadius = self.sheet.radius;
   self.presentedView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
@@ -144,6 +192,7 @@ static char relaySheetKey;
 
 - (void)presentationTransitionWillBegin {
   [super presentationTransitionWillBegin];
+  self.relayClosing = NO;
   self.backdrop = [UIView new];
   self.backdrop.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
   [self.backdrop addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(requestDismiss)]];
@@ -158,27 +207,48 @@ static char relaySheetKey;
   [self refresh];
 }
 
+- (void)removeSheetChrome {
+  [self.pan.view removeGestureRecognizer:self.pan];
+  [self.handle removeFromSuperlayer];
+  [self.backdrop removeFromSuperview];
+  self.pan = nil;
+  self.handle = nil;
+  self.backdrop = nil;
+  self.scroll = nil;
+  self.dragHeight = 0;
+}
+
+- (void)presentationTransitionDidEnd:(BOOL)completed {
+  [super presentationTransitionDidEnd:completed];
+  if (!completed) [self removeSheetChrome];
+}
+
 - (void)dismissalTransitionWillBegin {
+  self.relayClosing = YES;
   [super dismissalTransitionWillBegin];
-  self.dismissing = YES;
-  [self.presentedViewController.transitionCoordinator animateAlongsideTransition:
-    ^(id<UIViewControllerTransitionCoordinatorContext> context) { self.backdrop.alpha = 0; } completion:nil];
+  self.backdrop.userInteractionEnabled = NO;
+  if (![self.presentedViewController.transitionCoordinator animateAlongsideTransition:
+      ^(id<UIViewControllerTransitionCoordinatorContext> context) { self.backdrop.alpha = 0; } completion:nil]) {
+    self.backdrop.alpha = 0;
+  }
 }
 
 - (void)dismissalTransitionDidEnd:(BOOL)completed {
   [super dismissalTransitionDidEnd:completed];
   if (completed) {
-    [self.pan.view removeGestureRecognizer:self.pan];
-    [self.handle removeFromSuperlayer];
-    [self.backdrop removeFromSuperview];
+    [self removeSheetChrome];
   } else {
-    self.dismissing = NO;
+    self.relayClosing = NO;
+    self.backdrop.userInteractionEnabled = YES;
+    self.dragHeight = 0;
     [self refresh];
   }
 }
 
 - (void)requestDismiss {
-  if (self.dismissing || self.presentedViewController.presentedViewController) return;
+  UIViewController *controller = self.presentedViewController;
+  if (self.relayClosing || controller.isBeingDismissed || controller.isBeingPresented ||
+      !controller.presentingViewController || controller.presentedViewController) return;
   id<UIAdaptivePresentationControllerDelegate> delegate = self.delegate;
   if (self.presentedViewController.modalInPresentation ||
       ([delegate respondsToSelector:@selector(presentationControllerShouldDismiss:)] &&
@@ -188,15 +258,17 @@ static char relaySheetKey;
       [delegate presentationControllerDidAttemptToDismiss:self];
     return;
   }
+  self.relayClosing = YES;
   if ([delegate respondsToSelector:@selector(presentationControllerWillDismiss:)])
     [delegate presentationControllerWillDismiss:self];
-  [self.presentedViewController dismissViewControllerAnimated:YES completion:^{
-    if ([delegate respondsToSelector:@selector(presentationControllerDidDismiss:)])
+  [controller dismissViewControllerAnimated:YES completion:^{
+    if (!controller.presentingViewController && [delegate respondsToSelector:@selector(presentationControllerDidDismiss:)])
       [delegate presentationControllerDidDismiss:self];
   }];
 }
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer {
+  if (self.relayClosing || self.presentedViewController.isBeingPresented) return NO;
   CGPoint velocity = [(UIPanGestureRecognizer *)recognizer velocityInView:self.containerView];
   if (fabs(velocity.y) <= fabs(velocity.x)) return NO;
   CGPoint position = [recognizer locationInView:self.presentedView];
@@ -222,6 +294,7 @@ static char relaySheetKey;
 }
 
 - (void)drag:(UIPanGestureRecognizer *)gesture {
+  if (self.relayClosing) return;
   if (gesture.state == UIGestureRecognizerStateBegan) {
     self.dragStart = CGRectGetHeight(self.presentedView.frame);
   }
