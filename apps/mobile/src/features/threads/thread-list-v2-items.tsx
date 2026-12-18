@@ -910,6 +910,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
   const dormant = useSwipeRowDormant(props.activationKey);
+  const deferControls = props.deferSwipe === true && dormant;
 
   const selectThread = () => onSelectThread(thread);
   const { providerDrivers, providerIconUrl } = useMemo(() => {
@@ -1064,24 +1065,29 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     snoozable: canSnooze(thread, { now: snoozeGateNow }),
     snoozed: snoozedRow,
   });
-  const snoozePresets = resolveThreadListV2SnoozePresets(
-    {
-      secondary: swipeActions.secondary,
-      now: props.snoozePresetMinute || snoozeGateNow,
-      presets: props.snoozePresets,
-    },
-    m,
-  );
+  const snoozePresets = deferControls
+    ? []
+    : resolveThreadListV2SnoozePresets(
+        {
+          secondary: swipeActions.secondary,
+          now: props.snoozePresetMinute || snoozeGateNow,
+          presets: props.snoozePresets,
+        },
+        m,
+      );
   const snoozePresetActions = useMemo<MenuAction[]>(
-    () => [
-      ...snoozePresets.map((preset) => ({
-        id: `snooze:${preset.id}`,
-        title: preset.label,
-        subtitle: preset.whenLabel,
-      })),
-      { id: "snooze:custom", title: gt("Custom…", { $context: "custom snooze time" }) },
-    ],
-    [gt, snoozePresets],
+    () =>
+      deferControls
+        ? []
+        : [
+            ...snoozePresets.map((preset) => ({
+              id: `snooze:${preset.id}`,
+              title: preset.label,
+              subtitle: preset.whenLabel,
+            })),
+            { id: "snooze:custom", title: gt("Custom…", { $context: "custom snooze time" }) },
+          ],
+    [deferControls, gt, snoozePresets],
   );
   const reorderMenuItems = useMemo<MenuAction[]>(
     () =>
@@ -1184,6 +1190,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     ],
   );
   const menuActions = useMemo<MenuAction[]>(() => {
+    if (deferControls) return [];
     const nested = Platform.OS === "ios";
     const localized = (action: MenuAction): MenuAction => ({ ...action, title: m(action.title) });
     const direct: MenuAction[] = [
@@ -1282,6 +1289,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     autoSettleMenuItems,
     canShareWithGuest,
     canUnsettle,
+    deferControls,
     pinMenuItems,
     props.settlementSupported,
     reorderMenuItems,
@@ -1873,10 +1881,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       {customSnoozeOpen && (
         <CustomSnoozeSheet onClose={() => setCustomSnoozeOpen(false)} onSnooze={handleSnooze} />
       )}
-      {/* A disabled ReanimatedSwipeable still creates gestures and shared values. Mount
-          those in batches, with the same card, tap and menu available on the first paint. */}
-      {props.deferSwipe && dormant ? (
-        <View style={rowAppearance.swipeContainerStyle}>{menu(() => {})}</View>
+      {/* A disabled ReanimatedSwipeable and native MenuView still create gestures,
+          shared values and UIContextMenuInteractions on mount. Stage both in batches
+          so the card and tap handler paint immediately without dropping frames. */}
+      {deferControls ? (
+        <View style={rowAppearance.swipeContainerStyle}>{rowContent(() => {})}</View>
       ) : (
         <ThreadSwipeable
           dormant={dormant}

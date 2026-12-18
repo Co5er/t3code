@@ -11,6 +11,7 @@ import { isDuoDevice } from "../lib/device-type";
 import { useMobileNavigationTheme } from "../lib/useMobileNavigationTheme";
 import { useDeviceType, useNativeLayoutMetrics } from "./native-layout-metrics";
 import { HeaderItemsWidthContext } from "./header-items-width";
+import { resolveIos14SfSymbol } from "./ios14-sf-symbol";
 import {
   SearchBar,
   Stack,
@@ -58,6 +59,9 @@ function convertIcon(
     return icon.tinted === false
       ? { type: "imageSource" as const, imageSource: icon.source }
       : { type: "templateSource" as const, templateSource: icon.source };
+  if (icon.type === "sfSymbol") {
+    return { ...icon, name: resolveIos14SfSymbol(icon.name) as never };
+  }
   return icon;
 }
 
@@ -203,7 +207,9 @@ export function V5StackHeader(props: {
         id: mailSearch.filterButtonId ?? "filter",
         icon: {
           type: "sfSymbol",
-          name: mailSearch.filterSystemImageName ?? "line.3.horizontal.decrease",
+          name: resolveIos14SfSymbol(
+            mailSearch.filterSystemImageName ?? "line.3.horizontal.decrease",
+          ) as never,
         },
         menu: convertMenu(mailSearch.filterMenu, "filter-menu"),
       });

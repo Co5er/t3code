@@ -110,8 +110,9 @@ afterEach(() => {
 });
 
 it.each([
-  ["14.7.1", "line.3.horizontal.decrease", "line.3.horizontal.decrease.circle"],
-  ["14.7.1", "line.3.horizontal.decrease.circle.fill", "line.3.horizontal.decrease.circle.fill"],
+  ["14.7.1", "line.3.horizontal.decrease", "line.horizontal.3.decrease"],
+  ["14.7.1", "line.3.horizontal.decrease.circle", "line.horizontal.3.decrease.circle"],
+  ["14.7.1", "line.3.horizontal.decrease.circle.fill", "line.horizontal.3.decrease.circle.fill"],
   ["18.0", "line.3.horizontal.decrease", "line.3.horizontal.decrease"],
 ] as const)(
   "keeps the filter menu compact and labelled on iOS %s (%s)",

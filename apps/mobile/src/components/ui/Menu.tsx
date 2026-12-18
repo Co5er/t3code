@@ -1,4 +1,4 @@
-import { MenuView } from "@react-native-menu/menu";
+import { MenuView, type MenuAction } from "@react-native-menu/menu";
 import {
   cloneElement,
   isValidElement,
@@ -11,8 +11,17 @@ import type { ColorValue, PressableProps } from "react-native";
 import { withUniwind } from "uniwind";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import { withMenuActionIconColors } from "../../lib/menu-action-colors";
+import { resolveIos14SfSymbol } from "../../native/ios14-sf-symbol";
 import { perfProbe } from "../../features/development/perf-probe-hooks";
 import type { MenuProps } from "./Menu.types";
+
+function withIos14MenuSymbols(actions: readonly MenuAction[]): MenuAction[] {
+  return actions.map((action) => ({
+    ...action,
+    ...(action.image ? { image: resolveIos14SfSymbol(action.image) } : {}),
+    ...(action.subactions ? { subactions: withIos14MenuSymbols(action.subactions) } : {}),
+  }));
+}
 
 const ThemedMenuView = withUniwind(
   function NativeMenuView({
@@ -25,10 +34,12 @@ const ThemedMenuView = withUniwind(
   }) {
     const actions = useMemo(
       () =>
-        withMenuActionIconColors(props.actions, {
-          icon: iconColor,
-          destructiveIcon: destructiveIconColor,
-        }),
+        withIos14MenuSymbols(
+          withMenuActionIconColors(props.actions, {
+            icon: iconColor,
+            destructiveIcon: destructiveIconColor,
+          }),
+        ),
       [props.actions, iconColor, destructiveIconColor],
     );
     return <MenuView {...props} actions={actions} />;

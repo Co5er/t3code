@@ -10,6 +10,7 @@ import IconFileDiff from "@tabler/icons-react-native/IconFileDiff";
 import IconRobot from "@tabler/icons-react-native/IconRobot";
 import { SymbolView as ExpoSymbolView } from "expo-symbols";
 import { withUniwind } from "uniwind";
+import { resolveIos14SfSymbol } from "../../native/ios14-sf-symbol";
 import type { AppSymbolViewProps } from "./AppSymbol.android";
 
 export type { SFSymbol } from "expo-symbols";
@@ -44,7 +45,7 @@ function AppSymbolView(props: AppSymbolViewProps) {
     );
   }
 
-  return <ExpoSymbolView {...props} name={name as SFSymbol} />;
+  return <ExpoSymbolView {...props} name={resolveIos14SfSymbol(name) as SFSymbol} />;
 }
 
 export const SymbolView = withUniwind(AppSymbolView);
