@@ -31,6 +31,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
+import { keepMarked } from "../../i18n/messages";
 import { threadJumpTarget } from "../keyboard/threadKeyboardShortcuts";
 import {
   buildThreadListV2Items,
@@ -85,6 +86,27 @@ describe("resolveThreadListV2SnoozeMenuSelection", () => {
 });
 
 describe("resolveThreadListV2SnoozePresets", () => {
+  it("formats the same project menu once and refreshes it on clock, preset or language changes", () => {
+    const input = {
+      secondary: "snooze",
+      now: "2026-05-08T10:00:00.000Z",
+      presets: undefined,
+    } as const;
+    const first = resolveThreadListV2SnoozePresets(input, keepMarked);
+    expect(first.length).toBeGreaterThan(0);
+    for (let i = 0; i < 8; i++) {
+      expect(resolveThreadListV2SnoozePresets({ ...input }, keepMarked)).toBe(first);
+    }
+    expect(resolveThreadListV2SnoozePresets({ ...input, secondary: null }, keepMarked)).toEqual([]);
+    expect(resolveThreadListV2SnoozePresets(input)).not.toBe(first);
+    const later = resolveThreadListV2SnoozePresets(
+      { ...input, now: "2026-05-08T10:01:00.000Z" },
+      keepMarked,
+    );
+    expect(later).not.toEqual(first);
+    expect(resolveThreadListV2SnoozePresets({ ...input, presets: [] }, keepMarked)).toEqual([]);
+  });
+
   it("reads preset times from the list minute, not the clock at first render", () => {
     using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
     vi.useFakeTimers({ now: new Date(2026, 4, 8, 10) });

@@ -157,6 +157,8 @@ interface HomeScreenProps {
 }
 
 const ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT = 72;
+const DEFER_PROJECT_SWIPES =
+  Platform.OS === "ios" && Number.parseInt(String(Platform.Version), 10) === 14;
 // Rows away from the viewport skip their swipe actions (see
 // swipe-row-activation), so render further ahead: a fast fling then reaches
 // rows that are already built instead of rows still being rebuilt.
@@ -285,18 +287,33 @@ export function HomeScreen(props: HomeScreenProps) {
       animated: false,
     });
   });
-  const swipeRowActivation = createSwipeRowActivation();
+  const [swipeRowActivation] = useState(createSwipeRowActivation);
   const activateVisibleRows = (rows: ReadonlyArray<ThreadListV2ListItem>) => {
     const state = listRef.current?.getState();
     if (state === undefined || !(state.end >= 0)) return;
+    const nearby = rows.slice(Math.max(0, state.start - 2), state.end + 3);
+    const staged = DEFER_PROJECT_SWIPES
+      ? new Set(
+          nearby.flatMap((row) =>
+            row.type === "v2-thread" && row.inProjectFolder ? [row.key] : [],
+          ),
+        )
+      : undefined;
     swipeRowActivation.activate(
-      rows.slice(Math.max(0, state.start - 2), state.end + 3).map((row) => row.key),
+      nearby.map((row) => row.key),
+      staged,
     );
   };
   // Status-bar, accessibility and programmatic scrolls bypass the gate; activate visible rows after settling.
   const activationTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the row activation timer on unmount
-  useEffect(() => () => clearTimeout(activationTimerRef.current), []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discard scroll and gesture work when the list unmounts
+  useEffect(
+    () => () => {
+      clearTimeout(activationTimerRef.current);
+      swipeRowActivation.cancelPending();
+    },
+    [swipeRowActivation],
+  );
   const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     onFabScroll?.(event);
     if (workspace)
@@ -552,6 +569,7 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <ThreadListV2Row
         inProjectFolder={item.inProjectFolder === true}
+        deferSwipe={DEFER_PROJECT_SWIPES && item.inProjectFolder === true}
         pane={sidebarSurface ? "sidebar" : "screen"}
         selected={scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey}
         fullSwipeWidth={fullSwipeWidth}

@@ -81,6 +81,17 @@ export type ThreadListV2Status =
   | "ready";
 export type ThreadListV2SwipeAction = "archive" | "settle" | "unsettle" | "snooze" | "unsnooze";
 
+// An expanded project can mount many rows with the same localized date menu.
+// Keep only the last set per React language resolver, never the dynamic global resolver.
+const lastSnoozeMenu = new WeakMap<
+  MessageResolver,
+  {
+    readonly now: string;
+    readonly presets: ReadonlyArray<SnoozePresetSetting> | undefined;
+    readonly options: ReadonlyArray<SnoozePreset>;
+  }
+>();
+
 /**
  * Presets for a row's snooze menu, read at the list's minute instead of the
  * clock: the compiler keys a row's memo on its inputs, so a clock read inside
@@ -94,9 +105,13 @@ export function resolveThreadListV2SnoozePresets(
   },
   resolve: MessageResolver = m,
 ): ReadonlyArray<SnoozePreset> {
-  return input.secondary === "snooze"
-    ? resolveSnoozePresets(new Date(input.now), presetOptions(input.presets), resolve)
-    : [];
+  if (input.secondary !== "snooze") return [];
+  const cached = lastSnoozeMenu.get(resolve);
+  if (cached?.now === input.now && cached.presets === input.presets) return cached.options;
+  const options = resolveSnoozePresets(new Date(input.now), presetOptions(input.presets), resolve);
+  if (resolve !== m)
+    lastSnoozeMenu.set(resolve, { now: input.now, presets: input.presets, options });
+  return options;
 }
 
 function presetOptions(presets: ReadonlyArray<SnoozePresetSetting> | undefined) {

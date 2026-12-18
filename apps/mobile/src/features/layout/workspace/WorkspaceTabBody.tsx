@@ -6,6 +6,7 @@ import {
   type EdgeInsets,
 } from "react-native-safe-area-context";
 
+import { ScreenScrollViewManualBottomInset } from "../../../components/ui/ScreenScrollView";
 import { NativeColumnLayoutMetricsContext } from "../../../native/native-layout-metrics";
 import type { WorkspaceSearchTab } from "./workspace-tabs-state";
 
@@ -23,16 +24,21 @@ export function WorkspaceTabBody(props: {
     return <SafeAreaInsetsContext value={props.insets}>{props.children}</SafeAreaInsetsContext>;
   }
 
-  // On iOS 14 a retained tab's scroll view can start under its bar, especially as a
-  // search field attaches. Let the column's native provider lay out the viewport.
-  // Both manual inset sources must then describe the space *inside* that viewport.
+  // The native provider already places these tabs below the header. As in the PR list,
+  // prevent UIKit from moving the scroll offset again when a search field attaches.
+  const manualBottom =
+    props.tab === "usage" || props.tab === "settings"
+      ? (column?.safeArea.bottom ?? props.insets.bottom)
+      : null;
   return (
     <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
       <SafeAreaInsetsContext value={{ ...props.insets, top: 0 }}>
         <NativeColumnLayoutMetricsContext
           value={column && { ...column, safeArea: { ...column.safeArea, top: 0 } }}
         >
-          {props.children}
+          <ScreenScrollViewManualBottomInset value={manualBottom}>
+            {props.children}
+          </ScreenScrollViewManualBottomInset>
         </NativeColumnLayoutMetricsContext>
       </SafeAreaInsetsContext>
     </SafeAreaView>

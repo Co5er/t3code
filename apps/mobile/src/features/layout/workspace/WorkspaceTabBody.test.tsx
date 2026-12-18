@@ -3,10 +3,25 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { NativeColumnLayoutMetricsContext } from "../../../native/native-layout-metrics";
+import {
+  ScreenScrollView,
+  ScreenScrollViewBottomInset,
+} from "../../../components/ui/ScreenScrollView";
 import { WorkspaceTabBody } from "./WorkspaceTabBody";
 
 const platform = vi.hoisted(() => ({ OS: "ios", Version: "14.7.1" }));
 vi.mock("react-native", () => ({ Platform: platform }));
+vi.mock("../../../native/NativeScrollViewMarker", () => ({
+  NativeScrollView: (props: {
+    contentInsetAdjustmentBehavior?: string;
+    contentInset?: { top?: number; bottom?: number };
+  }) => (
+    <div>
+      {props.contentInsetAdjustmentBehavior},{props.contentInset?.top ?? 0},
+      {props.contentInset?.bottom ?? 0}
+    </div>
+  ),
+}));
 vi.mock("react-native-safe-area-context", async () => {
   const { createContext } = await import("react");
   return {
@@ -30,6 +45,39 @@ function ListInsets() {
     </span>
   );
 }
+
+it.each(["usage", "settings"] as const)(
+  "keeps %s below its native header with one bottom clearance when UIKit changes the safe area",
+  (tab) => {
+    const insets = { top: 88, bottom: 0, left: 0, right: 0 };
+    for (const top of [0, 88, 140, 88]) {
+      const column = {
+        width: 414,
+        height: 896,
+        horizontalSizeClass: "compact",
+        verticalBarEdge: "none",
+        safeArea: { ...insets, top, bottom: 83 },
+        reservedRegions: [],
+      } as const;
+      const render = () =>
+        renderToStaticMarkup(
+          <NativeColumnLayoutMetricsContext value={column}>
+            <WorkspaceTabBody tab={tab} insets={insets}>
+              <ScreenScrollViewBottomInset value={tab === "usage" ? 80 : 0}>
+                <ScreenScrollView contentInsetAdjustmentBehavior="automatic" />
+              </ScreenScrollViewBottomInset>
+            </WorkspaceTabBody>
+          </NativeColumnLayoutMetricsContext>,
+        );
+      platform.Version = "14.7.1";
+      expect(render()).toBe('<main data-edges="top"><div>never,0,83</div></main>');
+      platform.Version = "18.0";
+      expect(render()).toBe(
+        tab === "usage" ? "<div>automatic,0,80</div>" : "<div>automatic,0,0</div>",
+      );
+    }
+  },
+);
 
 it.each(["pullRequests", "issues", "usage", "settings", "workflows", "threads"] as const)(
   "places the top safe area exactly once for %s, including while a tab is warming up",
