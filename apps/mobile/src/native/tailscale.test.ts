@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 vi.mock("expo", () => ({
   requireOptionalNativeModule: () => null,
 }));
+vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+}));
 
 import {
   EMPTY_TAILSCALE_STATUS,

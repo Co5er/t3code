@@ -4,10 +4,27 @@ package main
 
 import (
 	"net"
+	"os"
 	"strings"
+	"syscall"
 
 	"tailscale.com/net/netmon"
 )
+
+// disableJetsamLimit raises the iOS jetsam high-water mark and task limit for
+// a standalone root LaunchDaemon so iOS 14's default ~15 MB daemon limit does
+// not SIGKILL the Go runtime. Safe no-op if unprivileged (sandboxed app).
+func disableJetsamLimit() {
+	const (
+		sysMemorystatusControl    = 440
+		cmdSetJetsamHighWaterMark = 5
+		cmdSetJetsamTaskLimit     = 6
+	)
+	pid := uintptr(os.Getpid())
+	limit := ^uintptr(0)
+	_, _, _ = syscall.Syscall6(sysMemorystatusControl, cmdSetJetsamHighWaterMark, pid, limit, 0, 0, 0)
+	_, _, _ = syscall.Syscall6(sysMemorystatusControl, cmdSetJetsamTaskLimit, pid, limit, 0, 0, 0)
+}
 
 func setPlatformDefaultRouteInterface(ifName string) {
 	if ifName == "" {
@@ -16,6 +33,10 @@ func setPlatformDefaultRouteInterface(ifName string) {
 	if ifName != "" {
 		netmon.UpdateLastKnownDefaultRouteInterface(ifName)
 	}
+}
+
+func currentDetectedInterface() string {
+	return detectPhysicalInterface()
 }
 
 func detectPhysicalInterface() string {
