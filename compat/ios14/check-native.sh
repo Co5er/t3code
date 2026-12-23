@@ -2,6 +2,8 @@
 # Fast iPhone SDK availability probe. The app target always compiles against real Expo.
 set -euo pipefail
 terminal=apps/mobile/modules/t3-terminal/ios
+tailscale=apps/mobile/modules/t3-tailscale/ios
+tailscale_headers=apps/mobile/modules/t3-tailscale/Vendor/libt3tsnet/Headers
 preview=apps/mobile/modules/t3-preview-tunnel/ios
 controls=apps/mobile/modules/t3-native-controls/ios
 composer=apps/mobile/modules/t3-composer-editor/ios
@@ -40,6 +42,11 @@ SWIFT
 status=0
 "${swift[@]}" -typecheck -I "$probe" -I "$headers" "$terminal/T3TerminalView.swift" \
   "$terminal/TerminalOutputBuffer.swift" "$terminal/TerminalTextSelectionViewController.swift" || status=1
+"${swift[@]}" -typecheck -I "$probe" -I "$tailscale_headers" \
+  -import-objc-header "$tailscale/T3TailscaleBridge.h" \
+  "$tailscale/T3TailscaleCoordinator.swift" \
+  "$tailscale/T3TailscaleURLProtocol.swift" \
+  "$tailscale/T3TailscaleAppDelegateSubscriber.swift" || status=1
 "${swift[@]}" -typecheck -I "$probe" "$probe/Access.swift" "$preview/T3TunnelWebView.swift" \
   "$preview/T3SocksListener.swift" "$preview/T3PreviewSession.swift" "$preview/T3Loopback.swift" || status=1
 if [[ "${1:-}" == "--controls" ]]; then

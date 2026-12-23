@@ -21,6 +21,7 @@ import { AppState } from "react-native";
 
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
+import { isTailscaleAvailable, subscribeTailscaleStatus } from "../native/tailscale";
 import * as MobileStorage from "../persistence/mobile-storage";
 import { appAtomRegistry } from "../state/atom-registry";
 import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
@@ -112,6 +113,27 @@ const networkPathChanges = Stream.callback<"network-changed">((queue) =>
   ).pipe(Effect.asVoid),
 );
 
+/** Wake connections when embedded Tailscale transitions to Running so tailnet hosts reconnect immediately. */
+const tailscaleReadyWakeups = Stream.callback<"network-changed">((queue) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      if (!isTailscaleAvailable()) {
+        return { remove: () => {} };
+      }
+      let wasRunning = false;
+      const unsubscribe = subscribeTailscaleStatus((status) => {
+        const isRunning = status.backendState === "Running";
+        if (isRunning && !wasRunning) {
+          Queue.offerUnsafe(queue, "network-changed");
+        }
+        wasRunning = isRunning;
+      });
+      return { remove: unsubscribe };
+    }),
+    ({ remove }) => Effect.sync(remove),
+  ).pipe(Effect.asVoid),
+);
+
 const layerWakeups = Wakeups.layer({
   changes: Stream.mergeAll(
     [
@@ -141,6 +163,7 @@ const layerWakeups = Wakeups.layer({
         Stream.map(() => "credentials-changed" as const),
       ),
       networkPathChanges,
+      tailscaleReadyWakeups,
     ],
     { concurrency: "unbounded" },
   ),

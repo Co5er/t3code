@@ -512,7 +512,7 @@ if (repoEnv.T3CODE_IOS14 === "1") {
   config.updates = { enabled: false };
   config.ios = {
     ...config.ios,
-    buildNumber: "4",
+    buildNumber: "5",
     icon: variant.assets.appIcon,
     appleTeamId: undefined,
     associatedDomains: [],

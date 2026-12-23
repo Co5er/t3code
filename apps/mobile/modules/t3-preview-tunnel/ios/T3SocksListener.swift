@@ -230,7 +230,8 @@ private final class T3SocksConnection {
     components.queryItems = (components.queryItems ?? []) + [
       URLQueryItem(name: "port", value: String(port))
     ]
-    guard let url = components.url else { return finish(socksReply(replyFailure)) }
+    guard let rawURL = components.url else { return finish(socksReply(replyFailure)) }
+    let url = Self.rewriteTailscaleURL(rawURL)
     // The same budget as the access request, so a stalled upgrade refuses the page promptly.
     let tunnel = URLSession.shared.webSocketTask(with: URLRequest(url: url, timeoutInterval: 15))
     tunnel.maximumMessageSize = 16 * 1024 * 1024
@@ -261,6 +262,18 @@ private final class T3SocksConnection {
         self.pumpFromTunnel(tunnel)
       }
     }
+  }
+
+  private static func rewriteTailscaleURL(_ url: URL) -> URL {
+    guard let helper = NSClassFromString("T3TailscaleBridgeHelper") as? NSObject.Type else {
+      return url
+    }
+    let selector = NSSelectorFromString("rewriteURL:")
+    guard helper.responds(to: selector),
+          let rewritten = helper.perform(selector, with: url)?.takeUnretainedValue() as? URL else {
+      return url
+    }
+    return rewritten
   }
 
   /// The page's first bytes decide: a TLS handshake is left alone, anything else is plain HTTP.

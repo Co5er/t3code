@@ -1,0 +1,4 @@
+module T3Tsnet {
+    umbrella header "t3tsnet.h"
+    export *
+}

@@ -16,9 +16,17 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { use, type ComponentProps } from "react";
+import { use, useEffect, useState, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
+import {
+  deriveTailscaleBadgeState,
+  getTailscaleEnabled,
+  getTailscaleStatus,
+  isTailscaleAvailable,
+  subscribeTailscaleStatus,
+  type TailscaleBadgeState,
+} from "../../native/tailscale";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -121,6 +129,8 @@ function ConfiguredSettingsRouteScreen() {
       ? gt("Sign in")
       : (user?.primaryEmailAddress?.emailAddress ?? gt("Signed in"));
 
+  const tailscaleRow = useTailscaleSettingsRow();
+
   return (
     <SettingsList
       connections={[
@@ -133,6 +143,7 @@ function ConfiguredSettingsRouteScreen() {
           onPress: () => navigation.navigate("SettingsAuth"),
         },
         environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+        ...(tailscaleRow ? [tailscaleRow] : []),
         {
           id: "SettingsNotifications",
           icon: "bell.badge",
@@ -147,11 +158,57 @@ function ConfiguredSettingsRouteScreen() {
 function LocalSettingsRouteScreen() {
   const gt = useGT();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const tailscaleRow = useTailscaleSettingsRow();
   return (
     <SettingsList
-      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+      connections={[
+        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+        ...(tailscaleRow ? [tailscaleRow] : []),
+      ]}
     />
   );
+}
+
+function useTailscaleSettingsRow(): SettingsListRow | null {
+  const gt = useGT();
+  const available = isTailscaleAvailable();
+  const [badgeState, setBadgeState] = useState<TailscaleBadgeState>(() =>
+    available && getTailscaleEnabled() ? "connecting" : "off",
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to native tsnet status badge changes for the Connections list row
+  useEffect(() => {
+    if (!available) return;
+    let mounted = true;
+    void getTailscaleStatus().then((status) => {
+      if (mounted) setBadgeState(deriveTailscaleBadgeState(status));
+    });
+    const unsubscribe = subscribeTailscaleStatus((status) => {
+      if (mounted) setBadgeState(deriveTailscaleBadgeState(status));
+    });
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [available]);
+
+  if (!available) return null;
+  const badgeLabel =
+    badgeState === "connected"
+      ? gt("Connected")
+      : badgeState === "sign_in"
+        ? gt("Sign in")
+        : badgeState === "connecting"
+          ? gt("Connecting")
+          : gt("Off");
+  return {
+    id: "SettingsTailscale",
+    icon: "globe",
+    label: "Tailscale",
+    value: badgeLabel,
+    valuePosition: "trailing",
+    target: "SettingsTailscale",
+  };
 }
 
 function environmentsRow(label: string, count: number): SettingsListRow {

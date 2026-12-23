@@ -9,7 +9,18 @@ final class LegacyFileDownload: @unchecked Sendable {
   func copy(_ url: URL, to destination: URL) async throws -> String? {
     try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
-        let task = URLSession.shared.downloadTask(with: url) { file, response, error in
+        let targetURL: URL = {
+          guard let helper = NSClassFromString("T3TailscaleBridgeHelper") as? NSObject.Type else {
+            return url
+          }
+          let selector = NSSelectorFromString("rewriteURL:")
+          guard helper.responds(to: selector),
+                let rewritten = helper.perform(selector, with: url)?.takeUnretainedValue() as? URL else {
+            return url
+          }
+          return rewritten
+        }()
+        let task = URLSession.shared.downloadTask(with: targetURL) { file, response, error in
           do {
             if let error { throw error }
             guard let file, let http = response as? HTTPURLResponse,

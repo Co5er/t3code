@@ -44,6 +44,46 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  tsnet:
+    if: ${{ !contains(github.event.head_commit.message, '[ios14-sdk]') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      GOTOOLCHAIN: auto
+    outputs:
+      kit-key: ${{ steps.recipe.outputs.key }}
+    steps:
+      - name: Fetch the pinned Tailscale (tsnet) module recipe
+        run: |
+          git init -q
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- compat/ios14 apps/mobile/modules/t3-tailscale
+      - id: recipe
+        run: echo "key=t3tsnet-ios14-${{ runner.arch }}-${{ hashFiles('apps/mobile/modules/t3-tailscale/go/**', 'apps/mobile/modules/t3-tailscale/Vendor/libt3tsnet/Headers/**', 'apps/mobile/modules/t3-tailscale/ios/T3TailscaleSecCompat.c', 'compat/ios14/build-tsnet.sh', 'compat/ios14/check-tsnet.sh') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: kit
+        with:
+          path: ${{ runner.temp }}/t3tsnet-ios14
+          key: ${{ steps.recipe.outputs.key }}
+      - uses: actions/setup-go@v5
+        if: steps.kit.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.24"
+          cache: false
+      - name: Build official Tailscale tsnet XCFramework for iOS 14
+        if: steps.kit.outputs.cache-hit != 'true'
+        run: bash compat/ios14/build-tsnet.sh "$RUNNER_TEMP/t3tsnet-ios14"
+      - name: Check iOS 14 Mach-O targets and link T3Tsnet with SecCompat
+        run: bash compat/ios14/check-tsnet.sh "$RUNNER_TEMP/t3tsnet-ios14"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t3tsnet-ios14
+          path: ${{ runner.temp }}/t3tsnet-ios14
+          if-no-files-found: error
+          retention-days: 7
+
   swiftui-smoke:
     if: ${{ contains(github.event.head_commit.message, '[ios14-ui-sim]') }}
     runs-on: macos-15-intel
@@ -72,6 +112,7 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
           git checkout FETCH_HEAD -- compat/ios14 apps/mobile/modules/t3-terminal \
+            apps/mobile/modules/t3-tailscale apps/mobile/modules/t3-web-socket \
             apps/mobile/modules/t3-preview-tunnel apps/mobile/modules/t3-native-controls/ios \
             apps/mobile/modules/t3-composer-editor/ios apps/mobile/modules/t3-review-diff/ios \
             pnpm-lock.yaml patches/expo-video@58.0.14.patch patches/expo-widgets@58.0.29.patch
@@ -97,7 +138,7 @@ jobs:
         run: bash compat/ios14/check-ui.sh
 
   build:
-    needs: [terminal, sdk]
+    needs: [terminal, tsnet, sdk]
     if: ${{ success() && !contains(github.event.head_commit.message, '[ios14-native]') && !contains(github.event.head_commit.message, '[ios14-sdk]') }}
     # An Intel host can cross-compile the same arm64 iPhone target if the
     # hosted Apple Silicon pool fails to acquire this job.
@@ -148,6 +189,21 @@ jobs:
           kit=apps/mobile/modules/t3-terminal/Vendor/libghostty/GhosttyKit.xcframework
           ditto "$RUNNER_TEMP/ghostty-ios14" "$kit"
           python3 compat/ios14/ghostty.py verify "$kit"
+      - uses: actions/cache/restore@v4
+        id: tsnet-kit
+        with:
+          key: ${{ needs.tsnet.outputs.kit-key }}
+          path: ${{ runner.temp }}/t3tsnet-ios14
+      - uses: actions/download-artifact@v4
+        if: steps.tsnet-kit.outputs.cache-hit != 'true'
+        with:
+          name: t3tsnet-ios14
+          path: ${{ runner.temp }}/t3tsnet-ios14
+      - name: Confirm the iOS 14 Tailscale library before generating the app
+        run: |
+          kit=apps/mobile/modules/t3-tailscale/Vendor/libt3tsnet/T3Tsnet.xcframework
+          ditto "$RUNNER_TEMP/t3tsnet-ios14" "$kit"
+          bash compat/ios14/check-tsnet.sh "$kit"
       - name: Prepare Apple build tools
         run: |
           xcodebuild -version

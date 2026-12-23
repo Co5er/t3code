@@ -40,9 +40,10 @@ public final class T3WebSocketModule: Module {
       }
       let session = self.session ?? self.makeSession()
       self.session = session
+      let targetURL = self.rewriteTailscaleURL(url)
       let task = protocols.isEmpty
-        ? session.webSocketTask(with: url)
-        : session.webSocketTask(with: url, protocols: protocols)
+        ? session.webSocketTask(with: targetURL)
+        : session.webSocketTask(with: targetURL, protocols: protocols)
       // The app splits frames at 48 KiB, but older servers and the outdated-host probe send whole
       // messages, so stay well above URLSession's 1 MiB default.
       task.maximumMessageSize = 128 * 1024 * 1024
@@ -88,6 +89,18 @@ public final class T3WebSocketModule: Module {
     // Dev clients register URLProtocol classes that intercept the upgrade and drop the socket.
     configuration.protocolClasses = []
     return URLSession(configuration: configuration, delegate: SessionDelegate(module: self), delegateQueue: delegateQueue)
+  }
+
+  private func rewriteTailscaleURL(_ url: URL) -> URL {
+    guard let helper = NSClassFromString("T3TailscaleBridgeHelper") as? NSObject.Type else {
+      return url
+    }
+    let selector = NSSelectorFromString("rewriteURL:")
+    guard helper.responds(to: selector),
+          let rewritten = helper.perform(selector, with: url)?.takeUnretainedValue() as? URL else {
+      return url
+    }
+    return rewritten
   }
 
   private func connection(_ id: Int) -> Connection? {

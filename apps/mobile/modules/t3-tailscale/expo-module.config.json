@@ -1,0 +1,8 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "modules": ["T3TailscaleModule"],
+    "appDelegateSubscribers": ["T3TailscaleAppDelegateSubscriber"],
+    "podspecPath": "T3TailscaleNative.podspec"
+  }
+}
